@@ -91,6 +91,7 @@ export function HomePage(props: {
                   rel="noopener noreferrer"
                 >
                   Support our work
+                  <span class="ks-sr-only"> (opens in a new tab)</span>
                 </a>
               ) : (
                 <a class="ks-btn ks-btn-outline" href={link('/contact')}>
@@ -115,7 +116,7 @@ export function HomePage(props: {
           <div class="ks-section-head">
             <h2 id="services-heading">Support &amp; Services</h2>
             <a class="ks-section-more" href={link('/services')}>
-              View all services →
+              View all services <span aria-hidden="true">→</span>
             </a>
           </div>
           <div class="ks-grid">
@@ -152,7 +153,7 @@ export function HomePage(props: {
           <div class="ks-section-head">
             <h2 id="news-heading">Latest News &amp; Stories</h2>
             <a class="ks-section-more" href={link('/news')}>
-              Read all stories →
+              Read all stories <span aria-hidden="true">→</span>
             </a>
           </div>
           <div class="ks-grid">
@@ -184,7 +185,7 @@ export function HomePage(props: {
           <div class="ks-section-head">
             <h2 id="events-heading">Upcoming Sessions &amp; Events</h2>
             <a class="ks-section-more" href={link('/events')}>
-              View all events →
+              View all events <span aria-hidden="true">→</span>
             </a>
           </div>
           <div class="ks-grid">
@@ -219,7 +220,7 @@ export function HomePage(props: {
           <div class="ks-section-head">
             <h2 id="appeals-heading">Support Our Work</h2>
             <a class="ks-section-more" href={link('/appeals')}>
-              View all appeals →
+              View all appeals <span aria-hidden="true">→</span>
             </a>
           </div>
           <div class="ks-grid">
@@ -442,6 +443,7 @@ export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
         <p>
           <a class="ks-btn" href={safeBookingUrl} target="_blank" rel="noopener noreferrer">
             Book a place
+            <span class="ks-sr-only"> (opens in a new tab)</span>
           </a>
         </p>
       ) : null}
@@ -574,6 +576,7 @@ export function AppealDetailPage({
             rel="noopener noreferrer"
           >
             Donate to this appeal
+            <span class="ks-sr-only"> (opens in a new tab)</span>
           </a>
         </p>
       ) : null}

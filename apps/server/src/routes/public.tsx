@@ -70,6 +70,24 @@ export function createPublicSiteRoutes(deps: {
     return `${proto}://${tenant.canonicalHost}${localizedPath(routePath, locale, tenant.site.defaultLocale)}`;
   }
 
+  // First-party /favicon.ico redirect for browsers requesting it directly
+  router.get('/favicon.ico', async (c) => {
+    const tenant = c.get('tenant');
+    if (!tenant) return c.text('Not found', 404);
+    let favId =
+      typeof tenant.site.themeConfig.faviconAssetId === 'string' &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(tenant.site.themeConfig.faviconAssetId.trim())
+        ? tenant.site.themeConfig.faviconAssetId.trim()
+        : null;
+    if (!favId) {
+      const orgEntry = await getClient(c).getOrgProfile(tenant.site.defaultLocale);
+      favId = orgEntry?.fields?.logo?.sys?.id ?? null;
+    }
+    if (!favId) return c.text('Not found', 404);
+    c.header('Cache-Control', 'public, max-age=86400');
+    return c.redirect(`/_media/${encodeURIComponent(favId)}?w=32&h=32&fit=cover&fmt=png`, 302);
+  });
+
   function registerLocalizedRoutes(prefix: string, forcedLocale?: string) {
     const p = (sub: string) => (prefix ? `${prefix}${sub === '/' ? '' : sub}` : sub);
 

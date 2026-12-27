@@ -155,6 +155,20 @@ export function SiteLayout(props: LayoutProps) {
   const tokens = resolveThemeTokens(site.themeConfig);
   const cssVars = buildThemeCssVariables(tokens);
   const logoUrl = buildProxiedMediaUrl(org?.logo, { width: 240, format: 'webp' });
+  const rawFaviconId =
+    typeof site.themeConfig.faviconAssetId === 'string' &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(site.themeConfig.faviconAssetId.trim())
+      ? site.themeConfig.faviconAssetId.trim()
+      : org?.logo?.sys?.id ?? null;
+  const favicon32Url = rawFaviconId
+    ? `/_media/${encodeURIComponent(rawFaviconId)}?w=32&h=32&fit=cover&fmt=png`
+    : null;
+  const favicon192Url = rawFaviconId
+    ? `/_media/${encodeURIComponent(rawFaviconId)}?w=192&h=192&fit=cover&fmt=png`
+    : null;
+  const appleTouchIconUrl = rawFaviconId
+    ? `/_media/${encodeURIComponent(rawFaviconId)}?w=180&h=180&fit=cover&fmt=png`
+    : null;
   const navItems = buildNavItems(site, locale, currentPath);
 
   const enabledLocales =
@@ -184,6 +198,9 @@ export function SiteLayout(props: LayoutProps) {
         <title>{pageTitle}</title>
         {description ? <meta name="description" content={description} /> : null}
         <link rel="canonical" href={canonicalUrl} />
+        {favicon32Url ? <link rel="icon" type="image/png" sizes="32x32" href={favicon32Url} /> : null}
+        {favicon192Url ? <link rel="icon" type="image/png" sizes="192x192" href={favicon192Url} /> : null}
+        {appleTouchIconUrl ? <link rel="apple-touch-icon" sizes="180x180" href={appleTouchIconUrl} /> : null}
         {enabledLocales.map((loc) => (
           <link
             key={loc}
@@ -250,6 +267,7 @@ export function SiteLayout(props: LayoutProps) {
                   rel={item.isExternal ? 'noopener noreferrer' : undefined}
                 >
                   {item.label}
+                  {item.isExternal ? <span class="ks-sr-only"> (opens in a new tab)</span> : null}
                 </a>
               ))}
 
@@ -261,6 +279,7 @@ export function SiteLayout(props: LayoutProps) {
                   rel="noopener noreferrer"
                 >
                   {site.themeConfig.donateCtaLabel || 'Donate'}
+                  <span class="ks-sr-only"> (opens in a new tab)</span>
                 </a>
               ) : null}
             </nav>

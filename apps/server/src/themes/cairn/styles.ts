@@ -83,5 +83,9 @@ progress.ks-progress::-moz-progress-bar{background:var(--ks-primary);border-radi
 .ks-footer ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.35rem}
 .ks-footer-note{margin-bottom:.75rem;color:var(--ks-ink)}
 .ks-legal{border-top:1px solid var(--ks-border);padding-top:1rem;font-size:.85rem}
+.ks-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.ks-breadcrumb{margin:0 0 1.25rem;font-size:.94rem}
+.ks-breadcrumb ol{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .55rem}
+.ks-breadcrumb li+li::before{content:"/";margin-right:.55rem;color:var(--ks-ink-muted)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `.trim();

@@ -134,6 +134,9 @@ export function PageBlocksRenderer(props: {
                           rel={safeCta.isExternal ? 'noopener noreferrer' : undefined}
                         >
                           {section.ctaLabel}
+                          {safeCta.isExternal ? (
+                            <span class="ks-sr-only"> (opens in a new tab)</span>
+                          ) : null}
                         </a>
                       </div>
                     ) : null}
@@ -315,6 +318,9 @@ export function PageBlocksRenderer(props: {
                       rel={safeCta.isExternal ? 'noopener noreferrer' : undefined}
                     >
                       {section.ctaLabel}
+                      {safeCta.isExternal ? (
+                        <span class="ks-sr-only"> (opens in a new tab)</span>
+                      ) : null}
                     </a>
                   </p>
                 ) : null}
@@ -462,8 +468,17 @@ export function CustomPage(props: {
 }) {
   const { page, data } = props;
   const sections = parsePageSections(page.fields.sections);
+  const homeHref = localizedPath('/', data.locale, data.defaultLocale);
   return (
     <article>
+      <nav class="ks-breadcrumb" aria-label="Breadcrumb">
+        <ol>
+          <li>
+            <a href={homeHref}>Home</a>
+          </li>
+          <li aria-current="page">{page.fields.title}</li>
+        </ol>
+      </nav>
       <h1>{page.fields.title}</h1>
       {page.fields.summary ? <p class="ks-hero-lead">{page.fields.summary}</p> : null}
       <PageBlocksRenderer sections={sections} data={data} />

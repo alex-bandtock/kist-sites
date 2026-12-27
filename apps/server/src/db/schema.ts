@@ -25,6 +25,7 @@ export interface SiteThemeConfig {
   donateCtaLabel?: string;
   navItems?: NavItemConfig[];
   headerWordmark?: string | null;
+  faviconAssetId?: string | null;
   showGiftAidBadge?: boolean;
   footerNote?: string | null;
   enabledSections: {
