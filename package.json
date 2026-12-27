@@ -1,0 +1,19 @@
+{
+  "name": "kist-sites",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant Head-Builder & Managed Hosting platform for UK charities paired with Kist CMS",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @kist-sites/server dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d",
+    "db:down": "docker compose -f docker-compose.dev.yml down"
+  }
+}

@@ -1,0 +1,598 @@
+import { raw } from 'hono/html';
+import { renderRichTextToHtml, type KistEntry, type RichTextDocument } from '@kist-cms/sdk';
+import {
+  buildProxiedMediaUrl,
+  type EventFields,
+  type FundraisingAppealFields,
+  type NewsStoryFields,
+  type OrgProfileFields,
+  type PolicyDocumentFields,
+  type SupportServiceFields,
+  type TeamMemberFields,
+} from '../../kist/blueprinted.js';
+import { localizedPath } from '../../kist/urls.js';
+
+function RichTextBlock({ doc }: { doc: RichTextDocument | undefined }) {
+  if (!doc) return null;
+  const safeHtml = renderRichTextToHtml(doc);
+  if (!safeHtml) return null;
+  return <div class="ks-prose">{raw(safeHtml)}</div>;
+}
+
+function formatUkDate(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Europe/London',
+  });
+}
+
+export function HomePage(props: {
+  org: OrgProfileFields | null;
+  services: KistEntry<SupportServiceFields>[];
+  events: KistEntry<EventFields>[];
+  news: KistEntry<NewsStoryFields>[];
+  appeals: KistEntry<FundraisingAppealFields>[];
+  locale: string;
+  defaultLocale: string;
+}) {
+  const { org, services, events, news, appeals, locale, defaultLocale } = props;
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
+
+  return (
+    <>
+      <section class="ks-hero" aria-labelledby="hero-heading">
+        <h1 id="hero-heading">{org?.name || 'Welcome'}</h1>
+        {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
+        <div class="ks-hero-actions">
+          <a class="ks-btn" href={link('/services')}>
+            Explore our services
+          </a>
+          {org?.donateUrl ? (
+            <a
+              class="ks-btn ks-btn-accent"
+              href={org.donateUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Support our work
+            </a>
+          ) : (
+            <a class="ks-btn ks-btn-outline" href={link('/contact')}>
+              Get in touch
+            </a>
+          )}
+        </div>
+      </section>
+
+      {appeals.length > 0 ? (
+        <section aria-labelledby="appeals-heading">
+          <h2 id="appeals-heading">Current Fundraising Appeals</h2>
+          <div class="ks-grid">
+            {appeals.slice(0, 3).map((item) => {
+              const f = item.fields;
+              const pct =
+                f.targetAmountGbp && f.raisedAmountGbp
+                  ? Math.min(100, Math.round((f.raisedAmountGbp / f.targetAmountGbp) * 100))
+                  : null;
+              return (
+                <article key={item.sys.id} class="ks-card">
+                  {f.isUrgent ? <span class="ks-badge ks-badge-urgent">Urgent appeal</span> : null}
+                  <h3>
+                    <a href={link(`/appeals/${f.slug}`)}>{f.title}</a>
+                  </h3>
+                  {f.summary ? <p>{f.summary}</p> : null}
+                  {pct !== null ? (
+                    <div>
+                      <div class="ks-meta">
+                        £{f.raisedAmountGbp?.toLocaleString('en-GB')} raised of £
+                        {f.targetAmountGbp?.toLocaleString('en-GB')} ({pct}%)
+                      </div>
+                      <div
+                        class="ks-progress"
+                        role="progressbar"
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${f.title} fundraising progress`}
+                      >
+                        <div class="ks-progress-bar" style={`width:${pct}%`} />
+                      </div>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {services.length > 0 ? (
+        <section aria-labelledby="services-heading">
+          <h2 id="services-heading">Support &amp; Services</h2>
+          <div class="ks-grid">
+            {services.slice(0, 3).map((item) => (
+              <article key={item.sys.id} class="ks-card">
+                {item.fields.serviceType ? (
+                  <span class="ks-badge">{item.fields.serviceType}</span>
+                ) : null}
+                <h3>
+                  <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h3>
+                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                {item.fields.openingHours ? (
+                  <p class="ks-meta">Hours: {item.fields.openingHours}</p>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {events.length > 0 ? (
+        <section aria-labelledby="events-heading">
+          <h2 id="events-heading">Upcoming Events</h2>
+          <div class="ks-grid">
+            {events.slice(0, 3).map((item) => (
+              <article key={item.sys.id} class="ks-card">
+                <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
+                <h3>
+                  <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h3>
+                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                {item.fields.venueName ? (
+                  <p class="ks-meta">{item.fields.venueName}</p>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {news.length > 0 ? (
+        <section aria-labelledby="news-heading">
+          <h2 id="news-heading">Latest News</h2>
+          <div class="ks-grid">
+            {news.slice(0, 3).map((item) => (
+              <article key={item.sys.id} class="ks-card">
+                <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
+                <h3>
+                  <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h3>
+                {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+export function ServicesListPage(props: {
+  services: KistEntry<SupportServiceFields>[];
+  locale: string;
+  defaultLocale: string;
+}) {
+  const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
+  return (
+    <>
+      <h1>Support &amp; Services</h1>
+      {props.services.length === 0 ? (
+        <p>No services published yet.</p>
+      ) : (
+        <div class="ks-grid">
+          {props.services.map((item) => {
+            const imgUrl = buildProxiedMediaUrl(item.fields.image, { width: 640, format: 'webp' });
+            return (
+              <article key={item.sys.id} class="ks-card">
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={item.fields.image?.altText || item.fields.title}
+                    loading="lazy"
+                  />
+                ) : null}
+                {item.fields.serviceType ? (
+                  <span class="ks-badge">{item.fields.serviceType}</span>
+                ) : null}
+                <h2>
+                  <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h2>
+                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                {item.fields.location ? <p class="ks-meta">{item.fields.location}</p> : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function ServiceDetailPage({ service }: { service: KistEntry<SupportServiceFields> }) {
+  const f = service.fields;
+  return (
+    <article>
+      <h1>{f.title}</h1>
+      {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
+      <dl class="ks-card">
+        {f.openingHours ? (
+          <div>
+            <dt><strong>Opening hours</strong></dt>
+            <dd>{f.openingHours}</dd>
+          </div>
+        ) : null}
+        {f.location ? (
+          <div>
+            <dt><strong>Location</strong></dt>
+            <dd>{f.location}</dd>
+          </div>
+        ) : null}
+        {f.eligibility ? (
+          <div>
+            <dt><strong>Eligibility</strong></dt>
+            <dd>{f.eligibility}</dd>
+          </div>
+        ) : null}
+        {f.contactPhone ? (
+          <div>
+            <dt><strong>Telephone</strong></dt>
+            <dd><a href={`tel:${f.contactPhone.replace(/\s+/g, '')}`}>{f.contactPhone}</a></dd>
+          </div>
+        ) : null}
+        {f.contactEmail ? (
+          <div>
+            <dt><strong>Email</strong></dt>
+            <dd><a href={`mailto:${f.contactEmail}`}>{f.contactEmail}</a></dd>
+          </div>
+        ) : null}
+      </dl>
+      <RichTextBlock doc={f.details} />
+    </article>
+  );
+}
+
+export function EventsListPage(props: {
+  events: KistEntry<EventFields>[];
+  locale: string;
+  defaultLocale: string;
+}) {
+  const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
+  return (
+    <>
+      <h1>Events</h1>
+      {props.events.length === 0 ? (
+        <p>No upcoming events listed yet.</p>
+      ) : (
+        <div class="ks-grid">
+          {props.events.map((item) => (
+            <article key={item.sys.id} class="ks-card">
+              <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
+              <h2>
+                <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
+              </h2>
+              {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+              {item.fields.venueName ? (
+                <p class="ks-meta">{item.fields.venueName}</p>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
+  const f = event.fields;
+  const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 960, format: 'webp' });
+  return (
+    <article>
+      <h1>{f.title}</h1>
+      <p class="ks-meta">
+        {formatUkDate(f.startDate)}
+        {f.venueName ? ` · ${f.venueName}` : ''}
+        {f.isOnline ? ' · Online event' : ''}
+        {f.isFree ? ' · Free entry' : ''}
+      </p>
+      {imgUrl ? (
+        <img src={imgUrl} alt={f.heroImage?.altText || f.title} />
+      ) : null}
+      {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
+      {f.accessibilityNotes ? (
+        <div class="ks-card" role="note" aria-label="Accessibility information">
+          <h2>Accessibility</h2>
+          <p>{f.accessibilityNotes}</p>
+        </div>
+      ) : null}
+      <RichTextBlock doc={f.body} />
+      {f.bookingUrl ? (
+        <p>
+          <a class="ks-btn" href={f.bookingUrl} target="_blank" rel="noopener noreferrer">
+            Book a place
+          </a>
+        </p>
+      ) : null}
+    </article>
+  );
+}
+
+export function NewsListPage(props: {
+  stories: KistEntry<NewsStoryFields>[];
+  locale: string;
+  defaultLocale: string;
+}) {
+  const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
+  return (
+    <>
+      <h1>News &amp; Stories</h1>
+      {props.stories.length === 0 ? (
+        <p>No news stories published yet.</p>
+      ) : (
+        <div class="ks-grid">
+          {props.stories.map((item) => (
+            <article key={item.sys.id} class="ks-card">
+              <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
+              <h2>
+                <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
+              </h2>
+              {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function NewsDetailPage({ story }: { story: KistEntry<NewsStoryFields> }) {
+  const f = story.fields;
+  const imgUrl = buildProxiedMediaUrl(f.featuredImage, { width: 960, format: 'webp' });
+  return (
+    <article>
+      <h1>{f.title}</h1>
+      {f.publishDate ? <p class="ks-meta">Published {formatUkDate(f.publishDate)}</p> : null}
+      {imgUrl ? <img src={imgUrl} alt={f.featuredImage?.altText || f.title} /> : null}
+      {f.excerpt ? <p class="ks-hero-lead">{f.excerpt}</p> : null}
+      <RichTextBlock doc={f.body} />
+    </article>
+  );
+}
+
+export function AppealsListPage(props: {
+  appeals: KistEntry<FundraisingAppealFields>[];
+  locale: string;
+  defaultLocale: string;
+}) {
+  const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
+  return (
+    <>
+      <h1>Fundraising Appeals</h1>
+      {props.appeals.length === 0 ? (
+        <p>No active fundraising appeals right now.</p>
+      ) : (
+        <div class="ks-grid">
+          {props.appeals.map((item) => (
+            <article key={item.sys.id} class="ks-card">
+              {item.fields.isUrgent ? (
+                <span class="ks-badge ks-badge-urgent">Urgent</span>
+              ) : null}
+              <h2>
+                <a href={link(`/appeals/${item.fields.slug}`)}>{item.fields.title}</a>
+              </h2>
+              {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AppealDetailPage({
+  appeal,
+  org,
+}: {
+  appeal: KistEntry<FundraisingAppealFields>;
+  org: OrgProfileFields | null;
+}) {
+  const f = appeal.fields;
+  const donateUrl = f.donateUrl || org?.donateUrl;
+  return (
+    <article>
+      <h1>{f.title}</h1>
+      {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
+      <RichTextBlock doc={f.story} />
+      {f.giftAidEligible && org?.giftAidDeclaration ? (
+        <div class="ks-card">
+          <h2>UK Gift Aid</h2>
+          <p>{org.giftAidDeclaration}</p>
+        </div>
+      ) : null}
+      {donateUrl ? (
+        <p>
+          <a
+            class="ks-btn ks-btn-accent"
+            href={donateUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Donate to this appeal
+          </a>
+        </p>
+      ) : null}
+    </article>
+  );
+}
+
+export function TeamPage({ members }: { members: KistEntry<TeamMemberFields>[] }) {
+  return (
+    <>
+      <h1>Trustees &amp; Team</h1>
+      {members.length === 0 ? (
+        <p>Team details coming soon.</p>
+      ) : (
+        <div class="ks-grid">
+          {members.map((m) => {
+            const imgUrl = buildProxiedMediaUrl(m.fields.photo, { width: 400, format: 'webp' });
+            return (
+              <article key={m.sys.id} class="ks-card">
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={m.fields.photo?.altText || m.fields.fullName}
+                    loading="lazy"
+                  />
+                ) : null}
+                <h2>{m.fields.fullName}</h2>
+                {m.fields.roleTitle ? <p class="ks-meta">{m.fields.roleTitle}</p> : null}
+                <RichTextBlock doc={m.fields.bio} />
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function PoliciesPage({ policies }: { policies: KistEntry<PolicyDocumentFields>[] }) {
+  return (
+    <>
+      <h1>Policies &amp; Annual Reports</h1>
+      {policies.length === 0 ? (
+        <p>No policy documents published yet.</p>
+      ) : (
+        <div class="ks-grid">
+          {policies.map((p) => {
+            const docUrl = buildProxiedMediaUrl(p.fields.documentFile);
+            return (
+              <article key={p.sys.id} class="ks-card">
+                {p.fields.documentType ? (
+                  <span class="ks-badge">{p.fields.documentType}</span>
+                ) : null}
+                <h2>{p.fields.title}</h2>
+                {p.fields.summary ? <p>{p.fields.summary}</p> : null}
+                {p.fields.effectiveDate ? (
+                  <p class="ks-meta">Effective: {formatUkDate(p.fields.effectiveDate)}</p>
+                ) : null}
+                {docUrl ? (
+                  <p>
+                    <a class="ks-btn ks-btn-outline" href={docUrl}>
+                      Download document (PDF)
+                    </a>
+                  </p>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AboutPage({ org }: { org: OrgProfileFields | null }) {
+  return (
+    <article>
+      <h1>About {org?.name || 'Us'}</h1>
+      {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
+      <RichTextBlock doc={org?.about} />
+      {org?.safeguardingPolicySummary ? (
+        <section aria-labelledby="safeguarding-heading">
+          <h2 id="safeguarding-heading">Safeguarding</h2>
+          <RichTextBlock doc={org.safeguardingPolicySummary} />
+        </section>
+      ) : null}
+    </article>
+  );
+}
+
+export function ContactPage({ org }: { org: OrgProfileFields | null }) {
+  return (
+    <article>
+      <h1>Contact Us</h1>
+      <div class="ks-card">
+        {org?.address ? (
+          <p>
+            <strong>Address:</strong> {org.address}
+            {org.postcode ? `, ${org.postcode}` : ''}
+          </p>
+        ) : null}
+        {org?.phone ? (
+          <p>
+            <strong>Telephone:</strong>{' '}
+            <a href={`tel:${org.phone.replace(/\s+/g, '')}`}>{org.phone}</a>
+          </p>
+        ) : null}
+        {org?.email ? (
+          <p>
+            <strong>Email:</strong> <a href={`mailto:${org.email}`}>{org.email}</a>
+          </p>
+        ) : null}
+        {org?.safeguardingContactEmail ? (
+          <p>
+            <strong>Safeguarding contact:</strong>{' '}
+            <a href={`mailto:${org.safeguardingContactEmail}`}>
+              {org.safeguardingLeadName || org.safeguardingContactEmail}
+            </a>
+          </p>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function AccessibilityStatementPage({ org }: { org: OrgProfileFields | null }) {
+  return (
+    <article class="ks-prose">
+      <h1>Accessibility Statement</h1>
+      <p>
+        {org?.name || 'This charity'} is committed to making its website accessible in accordance
+        with the Web Content Accessibility Guidelines (WCAG) 2.1 Level AA.
+      </p>
+      <h2>What we do</h2>
+      <ul>
+        <li>Full keyboard navigation with visible focus indicators and a skip-to-content link.</li>
+        <li>Verified WCAG 2.1 AA/AAA colour contrast ratios across all text and controls.</li>
+        <li>Descriptive alternative text enforced on all informative images.</li>
+        <li>Responsive layout that reflows cleanly without horizontal scrolling at 320px width.</li>
+      </ul>
+      <h2>Feedback &amp; contact</h2>
+      <p>
+        If you experience any accessibility barrier on this website, please contact us
+        {org?.email ? (
+          <>
+            {' '}at <a href={`mailto:${org.email}`}>{org.email}</a>
+          </>
+        ) : null}
+        .
+      </p>
+    </article>
+  );
+}
+
+export function PrivacyPolicyPage({ org }: { org: OrgProfileFields | null }) {
+  return (
+    <article class="ks-prose">
+      <h1>Privacy Policy</h1>
+      <p>
+        This website for {org?.name || 'our charity'} is hosted in London, United Kingdom
+        (<code>europe-west2</code>) in compliance with UK GDPR and the Data Protection Act 2018.
+      </p>
+      <ul>
+        <li>We do not set advertising, analytics, or third-party tracking cookies.</li>
+        <li>We do not load external font CDNs that transmit visitor IP addresses overseas.</li>
+        <li>
+          If you contact us by email or telephone, we use your details solely to respond to your
+          enquiry.
+        </li>
+      </ul>
+    </article>
+  );
+}
