@@ -304,9 +304,15 @@ function buildBridgeJs(params: {
     }
   });
 
+  function normalizeEventTarget(target) {
+    if (target instanceof Element) return target;
+    if (target && target.parentElement instanceof Element) return target.parentElement;
+    return null;
+  }
+
   document.addEventListener('mousemove', (e) => {
     if (!editMode) return;
-    const picked = pickHighlightTarget(e.target);
+    const picked = pickHighlightTarget(normalizeEventTarget(e.target));
     if (!picked) {
       clearHover();
       return;
@@ -326,9 +332,19 @@ function buildBridgeJs(params: {
 
   document.addEventListener('mouseleave', () => clearHover());
 
+  document.addEventListener('auxclick', (e) => {
+    if (!editMode) return;
+    const raw = normalizeEventTarget(e.target);
+    if (!raw) return;
+    if (raw.closest('a[href], .ks-btn, img')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   document.addEventListener('click', (e) => {
-    const raw = e.target;
-    if (!(raw instanceof Element)) return;
+    const raw = normalizeEventTarget(e.target);
+    if (!raw) return;
 
     const linkOrBtn = raw.closest('a[href], .ks-btn');
 

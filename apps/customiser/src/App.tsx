@@ -550,7 +550,9 @@ export function App() {
                 defaultLocale={detail.site.defaultLocale || 'en-GB'}
                 initialSelectSlug={initialPageSlug}
                 focusBlockIndex={focusBlockIndex}
-                onSelectPreviewPath={setPreviewPath}
+                onSelectPreviewPath={(nextPath) => {
+                  if (!editModeRef.current) setPreviewPath(nextPath);
+                }}
                 onHomePagePresenceChanged={() => {}}
                 onContentMutated={handleContentMutated}
               />
@@ -563,7 +565,9 @@ export function App() {
                 defaultLocale={detail.site.defaultLocale || 'en-GB'}
                 initialCollectionId={initialCollectionId}
                 initialEntrySlug={initialEntrySlug}
-                onSelectPreviewPath={setPreviewPath}
+                onSelectPreviewPath={(nextPath) => {
+                  if (!editModeRef.current) setPreviewPath(nextPath);
+                }}
                 onContentMutated={handleContentMutated}
               />
             )}
@@ -672,6 +676,15 @@ export function App() {
                 title="Live site preview"
                 src={previewUrl}
                 className="ks-preview-iframe"
+                onLoad={() => {
+                  const win = iframeRef.current?.contentWindow;
+                  if (win) {
+                    win.postMessage(
+                      { type: 'kist-preview:set-edit-mode', enabled: editModeRef.current },
+                      window.location.origin,
+                    );
+                  }
+                }}
               />
             </div>
           </aside>

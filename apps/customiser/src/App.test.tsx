@@ -739,7 +739,8 @@ describe('Site Customiser SPA', () => {
       expect(String(themeCall![1]?.body)).toContain('Give Today');
     });
 
-    // Clicking a Service card in edit mode jumps straight to Content -> Services -> entry
+    // Clicking a Service card/image in edit mode jumps straight to Content -> Services -> entry
+    // WITHOUT navigating the preview iframe away from /services
     fireEvent(
       window,
       new MessageEvent('message', {
@@ -755,6 +756,7 @@ describe('Site Customiser SPA', () => {
       }),
     );
     expect(await screen.findByDisplayValue('Community Food Hub')).toBeTruthy();
+    expect(screen.getByLabelText('Preview path').textContent).toBe('/services');
   });
 });
 
