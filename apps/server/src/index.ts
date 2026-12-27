@@ -53,6 +53,7 @@ async function main() {
     controlHost: env.PLATFORM_CONTROL_HOST,
     subdomainSuffix: env.PLATFORM_SUBDOMAIN_SUFFIX,
     previewSigningSecret: env.PREVIEW_SIGNING_SECRET,
+    kistCmsBaseUrl: env.DEFAULT_KIST_BASE_URL,
     ssoSecret: env.KIST_SITES_SSO_SECRET,
     provisioningSecret: env.PROVISIONING_API_SECRET,
     isProduction: env.NODE_ENV === 'production',

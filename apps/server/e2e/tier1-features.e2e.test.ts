@@ -34,14 +34,15 @@ describe('Tier 1 — Feature Coverage (Happy Paths)', () => {
       expect(await degradedRes.json()).toEqual({ status: 'degraded', db: false });
     });
 
-    it('serves control plane root info on sites.kistcms.org.uk', async () => {
+    it('serves animated HTML landing page on sites.kistcms.org.uk', async () => {
       const { request } = await createE2EApp();
       const res = await request('/', { host: CONTROL_HOST });
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toContain('no-store');
-      const body = (await res.json()) as { service: string; status: string };
-      expect(body.service).toBe('kist-sites');
-      expect(body.status).toBe('ok');
+      expect(res.headers.get('content-type')).toContain('text/html');
+      const html = await res.text();
+      expect(html).toContain('Kist Sites');
+      expect(html).toContain('/auth/login');
     });
   });
 

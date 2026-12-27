@@ -41,6 +41,15 @@ function extractErrorMessage(data: unknown, status: number): string {
   return `Request failed with status ${status}`;
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const res = await fetch(url, {
@@ -54,13 +63,17 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   const data = (await res.json().catch(() => ({}))) as T;
   if (!res.ok) {
-    throw new Error(extractErrorMessage(data, res.status));
+    throw new ApiError(extractErrorMessage(data, res.status), res.status);
   }
   return data;
 }
 
 export function getAuthMe(): Promise<AuthSessionDto> {
   return requestJson('/auth/me');
+}
+
+export function logoutSession(): Promise<{ ok: boolean }> {
+  return requestJson('/auth/logout', { method: 'POST' });
 }
 
 export function listSites(): Promise<{ sites: SanitizedSiteDto[] }> {

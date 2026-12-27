@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getAuthMe, getSiteDetail, listCmsEntries, listSites, saveSiteTheme } from './api';
+import {
+  ApiError,
+  getAuthMe,
+  getSiteDetail,
+  listCmsEntries,
+  listSites,
+  logoutSession,
+  saveSiteTheme,
+} from './api';
 import { ContentCollectionsPanel } from './components/ContentCollectionsPanel';
 import { DomainWizardPanel } from './components/DomainWizardPanel';
 import { MediaLibraryPanel } from './components/MediaLibraryPanel';
@@ -88,6 +96,7 @@ export function buildKistCmsEditorUrl(
 
 export function App() {
   const [auth, setAuth] = useState<AuthSessionDto | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
   const [canManageDesign, setCanManageDesign] = useState(true);
   const [sites, setSites] = useState<SanitizedSiteDto[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
@@ -112,6 +121,7 @@ export function App() {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
+    setAuthRequired(false);
 
     Promise.all([
       listSites(),
@@ -143,6 +153,11 @@ export function App() {
       })
       .catch((err) => {
         if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setAuthRequired(true);
+          setLoading(false);
+          return;
+        }
         setLoadError(err instanceof Error ? err.message : 'Failed to load charity sites');
         setLoading(false);
       });
@@ -329,6 +344,19 @@ export function App() {
               </select>
             </div>
           )}
+
+          {auth?.authenticated && (
+            <button
+              type="button"
+              className="ks-btn ks-btn-secondary ks-btn-small"
+              onClick={async () => {
+                await logoutSession().catch(() => {});
+                window.location.assign('/');
+              }}
+            >
+              Sign out
+            </button>
+          )}
         </div>
       </header>
 
@@ -338,7 +366,24 @@ export function App() {
         </div>
       )}
 
-      {loading && !detail ? (
+      {authRequired ? (
+        <main className="ks-empty">
+          <section className="ks-card" aria-labelledby="auth-required-title" style={{ maxWidth: '460px', margin: '2rem auto', textAlign: 'left' }}>
+            <h2 id="auth-required-title" className="ks-card-title">Sign in to edit your site</h2>
+            <p className="ks-help">
+              Use your Kist CMS account to access the all-in-one charity website editor, preview drafts, and publish updates.
+            </p>
+            <div className="ks-inline-actions">
+              <a className="ks-btn ks-btn-primary" href="/auth/login">
+                Sign in with Kist CMS
+              </a>
+              <a className="ks-btn ks-btn-secondary" href="/">
+                Back to overview
+              </a>
+            </div>
+          </section>
+        </main>
+      ) : loading && !detail ? (
         <main className="ks-empty">Loading charity site configuration…</main>
       ) : !detail || !draft || !selectedSiteId ? (
         <main className="ks-empty">No charity sites are available yet.</main>

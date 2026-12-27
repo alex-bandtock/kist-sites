@@ -45,6 +45,7 @@ import {
   type MagicLinkEmailAuthorizer,
 } from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
+import { createLandingRoutes } from './routes/landing.js';
 import { createMediaProxyRoutes } from './routes/media.js';
 import { createPreviewRoutes } from './routes/preview.js';
 import { createProvisionRoutes } from './routes/provision.js';
@@ -69,6 +70,7 @@ export interface CreateAppDeps {
   trustCloudflareHeader?: boolean;
   store: SiteStore;
   authStore?: AuthStore;
+  kistCmsBaseUrl?: string;
   ssoSecret?: string;
   provisioningSecret?: string;
   emailSender?: EmailSender;
@@ -342,26 +344,24 @@ export function createApp(deps: CreateAppDeps) {
   );
   app.use('*', createPreviewMiddleware({ previewSigningSecret: deps.previewSigningSecret }));
 
-  // Control plane root info (registered before public site routes so GET / is not shadowed)
-  app.get('/', (c, next) => {
-    if (c.get('isControlPlane')) {
-      c.header('Cache-Control', 'no-store');
-      return c.json({
-        service: 'kist-sites',
-        status: 'ok',
-        message: 'Kist Sites multi-tenant control plane',
-      });
-    }
-    return next();
-  });
+  // Control-plane animated landing page (registered before public site routes so GET / is not shadowed)
+  app.route(
+    '/',
+    createLandingRoutes({
+      authStore,
+      kistCmsBaseUrl: deps.kistCmsBaseUrl ?? 'https://kistcms.uk',
+      subdomainSuffix: deps.subdomainSuffix,
+    }),
+  );
 
-  // Control-plane Auth (SSO Handoff, Session Introspection/Logout, Magic Link)
+  // Control-plane Auth (OAuth-style Login, SSO Handoff, Session Introspection/Logout, Magic Link)
   app.use('/auth/*', authRateLimiter);
   app.route(
     '/',
     createAuthRoutes({
       controlHost: deps.controlHost,
       isProduction: deps.isProduction,
+      kistCmsBaseUrl: deps.kistCmsBaseUrl ?? 'https://kistcms.uk',
       ssoSecret: deps.ssoSecret,
       siteStore: deps.store,
       authStore,

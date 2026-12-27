@@ -710,4 +710,128 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
     );
     expect(crossThemeRes.status).toBe(403);
   });
+
+  it('serves animated HTML landing page on GET / reflecting auth state and strict nonce CSP', async () => {
+    const { app } = buildFixture();
+
+    const unauthRes = await app.request(`https://${CONTROL_HOST}/`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(unauthRes.status).toBe(200);
+    expect(unauthRes.headers.get('content-type')).toContain('text/html');
+    expect(unauthRes.headers.get('cache-control')).toContain('no-store');
+    const csp = unauthRes.headers.get('content-security-policy') ?? '';
+    expect(csp).toMatch(/script-src 'self' 'nonce-[^']+'/);
+    expect(csp).toMatch(/style-src 'self' 'nonce-[^']+'/);
+    const unauthHtml = await unauthRes.text();
+    expect(unauthHtml).toContain('Sign in with Kist CMS');
+    expect(unauthHtml).toContain('href="/auth/login"');
+    expect(unauthHtml).not.toContain('Open Site Editor');
+
+    // Show accessible banner on ?authError=no_access
+    const errRes = await app.request(`https://${CONTROL_HOST}/?authError=no_access`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(await errRes.text()).toContain('role="alert"');
+
+    // Sign in via handoff and verify landing page switches to authenticated state
+    const nowSec = Math.floor(Date.now() / 1000);
+    const token = signKistSitesHandoffToken(
+      {
+        userId: 'usr-landing',
+        email: 'landing-admin@forthpantry.org.uk',
+        spaceId: 'sp-forth',
+        spaceSlug: 'forth-pantry',
+        role: 'admin',
+        iat: nowSec,
+        exp: nowSec + 60,
+        jti: 'jti-landing-1',
+      },
+      TEST_SSO_SECRET,
+    );
+    const handoffRes = await app.request(`https://${CONTROL_HOST}/auth/handoff?token=${token}`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    const sessionCookie = extractSessionCookie(handoffRes.headers.get('set-cookie'));
+
+    const authRes = await app.request(`https://${CONTROL_HOST}/`, {
+      headers: { Host: CONTROL_HOST, Cookie: `${ADMIN_SESSION_COOKIE_NAME}=${sessionCookie}` },
+    });
+    expect(authRes.status).toBe(200);
+    const authHtml = await authRes.text();
+    expect(authHtml).toContain('Open Site Editor');
+    expect(authHtml).toContain('landing-admin@forthpantry.org.uk');
+    expect(authHtml).toContain('Sign out');
+  });
+
+  it('initiates OAuth-style login via GET /auth/login and enforces matching state cookie on /auth/handoff', async () => {
+    const { app } = buildFixture();
+
+    const loginRes = await app.request(`https://${CONTROL_HOST}/auth/login`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(loginRes.status).toBe(302);
+    expect(loginRes.headers.get('cache-control')).toContain('no-store');
+    const location = loginRes.headers.get('location') ?? '';
+    const authUrl = new URL(location);
+    expect(authUrl.pathname).toBe('/api/auth/sites-authorize');
+    const state = authUrl.searchParams.get('state') ?? '';
+    expect(state.length).toBeGreaterThanOrEqual(20);
+
+    const setCookieHeader = loginRes.headers.get('set-cookie') ?? '';
+    expect(setCookieHeader).toContain(`kist_sites_oauth_state=${state}`);
+    expect(setCookieHeader).toContain('HttpOnly');
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const token = signKistSitesHandoffToken(
+      {
+        userId: 'usr-oauth',
+        email: 'oauth@forthpantry.org.uk',
+        spaceId: 'sp-forth',
+        spaceSlug: 'forth-pantry',
+        role: 'admin',
+        iat: nowSec,
+        exp: nowSec + 60,
+        jti: 'jti-oauth-1',
+      },
+      TEST_SSO_SECRET,
+    );
+
+    // Mismatched state -> 401
+    const badStateRes = await app.request(
+      `https://${CONTROL_HOST}/auth/handoff?token=${token}&state=wrong-state`,
+      {
+        headers: {
+          Host: CONTROL_HOST,
+          Cookie: `kist_sites_oauth_state=${state}`,
+        },
+      },
+    );
+    expect(badStateRes.status).toBe(401);
+
+    // Matching state -> 302 to /_admin
+    const okRes = await app.request(
+      `https://${CONTROL_HOST}/auth/handoff?token=${token}&state=${encodeURIComponent(state)}`,
+      {
+        headers: {
+          Host: CONTROL_HOST,
+          Cookie: `kist_sites_oauth_state=${state}`,
+        },
+      },
+    );
+    expect(okRes.status).toBe(302);
+    expect(okRes.headers.get('location')).toBe('/_admin');
+
+    // Already authenticated GET /auth/login redirects straight to /_admin
+    const sessionCookie = extractSessionCookie(okRes.headers.get('set-cookie'));
+    const alreadyRes = await app.request(`https://${CONTROL_HOST}/auth/login`, {
+      headers: {
+        Host: CONTROL_HOST,
+        Cookie: `${ADMIN_SESSION_COOKIE_NAME}=${sessionCookie}`,
+      },
+    });
+    expect(alreadyRes.status).toBe(302);
+    expect(alreadyRes.headers.get('location')).toBe('/_admin');
+  });
 });
+

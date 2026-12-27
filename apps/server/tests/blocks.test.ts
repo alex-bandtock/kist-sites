@@ -558,7 +558,7 @@ describe('Page blueprint SSR, JSON-LD, reserved slugs, control plane, SEO & purg
     expect(html).not.toMatch(/\sstyle="/i);
   });
 
-  it('rejects reserved page slugs and serves 200 JSON on control-plane GET /', async () => {
+  it('rejects reserved page slugs and serves 200 HTML landing page on control-plane GET /', async () => {
     expect(isReservedPageSlug('_admin')).toBe(true);
     expect(isReservedPageSlug('auth')).toBe(true);
     expect(isReservedPageSlug('api')).toBe(true);
@@ -577,9 +577,10 @@ describe('Page blueprint SSR, JSON-LD, reserved slugs, control plane, SEO & purg
       headers: { Host: 'sites.kistcms.org.uk' },
     });
     expect(cpRes.status).toBe(200);
-    const cpBody = (await cpRes.json()) as { service: string; status: string };
-    expect(cpBody.service).toBe('kist-sites');
-    expect(cpBody.status).toBe('ok');
+    expect(cpRes.headers.get('content-type')).toContain('text/html');
+    const cpHtml = await cpRes.text();
+    expect(cpHtml).toContain('Kist Sites');
+    expect(cpHtml).toContain('/auth/login');
 
     const reservedRes = await app.request('https://www.forthpantry.org.uk/_admin', {
       headers: { Host: 'www.forthpantry.org.uk' },

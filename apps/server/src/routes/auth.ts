@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -12,6 +13,8 @@ import type { HostVariables } from '../middleware/host.js';
 
 const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 const MAGIC_LINK_TTL_SECONDS = 15 * 60; // 15 minutes
+const OAUTH_STATE_COOKIE_NAME = 'kist_sites_oauth_state';
+const OAUTH_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
 
 export interface MagicLinkEmailPayload {
   to: string;
@@ -43,6 +46,7 @@ export type MagicLinkEmailAuthorizer = (params: {
 export interface AuthRoutesDeps {
   controlHost: string;
   isProduction: boolean;
+  kistCmsBaseUrl?: string;
   ssoSecret?: string;
   siteStore: SiteStore;
   authStore: AuthStore;
@@ -74,12 +78,63 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
 
   router.use('/auth/*', controlPlaneOnly);
 
-  // GET /auth/handoff?token=...
+  // GET /auth/login — initiates OAuth2-style shared login with Kist CMS
+  router.get('/auth/login', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    const existingToken = getCookie(c, ADMIN_SESSION_COOKIE_NAME);
+    if (existingToken) {
+      const existingSession = await deps.authStore.findAdminSessionByTokenHash(
+        hashOpaqueToken(existingToken),
+      );
+      if (existingSession) {
+        return c.redirect('/_admin', 302);
+      }
+    }
+
+    if (!deps.ssoSecret || !deps.kistCmsBaseUrl) {
+      return c.redirect('/?authError=not_configured', 302);
+    }
+
+    const state = generateOpaqueToken();
+    setCookie(c, OAUTH_STATE_COOKIE_NAME, state, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/auth/handoff',
+      secure: deps.isProduction,
+      maxAge: OAUTH_STATE_TTL_SECONDS,
+    });
+
+    const cmsBase = deps.kistCmsBaseUrl.replace(/\/+$/, '');
+    const spaceSlug = c.req.query('spaceSlug')?.trim();
+    const qs = new URLSearchParams({ state });
+    if (spaceSlug) qs.set('spaceSlug', spaceSlug);
+    return c.redirect(`${cmsBase}/api/auth/sites-authorize?${qs.toString()}`, 302);
+  });
+
+  // GET /auth/handoff?token=...(&state=...)
   router.get('/auth/handoff', async (c) => {
     c.header('Cache-Control', 'private, no-store');
 
     if (!deps.ssoSecret) {
       return c.json({ error: 'SSO handoff is not configured' }, 501);
+    }
+
+    const expectedState = getCookie(c, OAUTH_STATE_COOKIE_NAME);
+    if (expectedState) {
+      const providedState = c.req.query('state')?.trim() ?? '';
+      const a = Buffer.from(providedState, 'utf8');
+      const b = Buffer.from(expectedState, 'utf8');
+      setCookie(c, OAUTH_STATE_COOKIE_NAME, '', {
+        httpOnly: true,
+        sameSite: 'Lax',
+        path: '/auth/handoff',
+        secure: deps.isProduction,
+        maxAge: 0,
+      });
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return c.json({ error: 'Invalid or mismatched OAuth state' }, 401);
+      }
     }
 
     const token = c.req.query('token')?.trim();
@@ -183,6 +238,11 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
       secure: deps.isProduction,
       maxAge: 0,
     });
+
+    const accept = c.req.header('accept') ?? '';
+    if (accept.includes('text/html') && !accept.includes('application/json')) {
+      return c.redirect('/', 303);
+    }
 
     return c.json({ ok: true });
   });
