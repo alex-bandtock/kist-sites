@@ -12,3 +12,7 @@ coverage/
 *.tfstate
 *.tfstate.*
 terraform.tfvars
+.agents/
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md

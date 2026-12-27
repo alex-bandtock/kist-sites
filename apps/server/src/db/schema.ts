@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -78,12 +79,21 @@ export const customDomains = pgTable(
     isCanonical: boolean('is_canonical').notNull().default(false),
     status: text('status').notNull().default('pending'), // pending | active | failed
     cloudflareHostnameId: text('cloudflare_hostname_id'),
+    sslStatus: text('ssl_status').notNull().default('pending'),
+    verificationTxtName: text('verification_txt_name'),
+    verificationTxtValue: text('verification_txt_value'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    dnsVerifiedAt: timestamp('dns_verified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('custom_domains_hostname_uidx').on(table.hostname),
     index('custom_domains_site_id_idx').on(table.siteId),
+    uniqueIndex('custom_domains_one_canonical_per_site_uidx')
+      .on(table.siteId)
+      .where(sql`${table.isCanonical} = true`),
   ],
 );
 

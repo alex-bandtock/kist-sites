@@ -129,11 +129,23 @@ export type ContentClientFactory = (params: {
 
 export function buildProxiedMediaUrl(
   asset: KistAsset | undefined | null,
-  opts?: { width?: number; format?: 'webp' | 'avif' | 'jpeg' | 'png'; quality?: number },
+  opts?: {
+    width?: number;
+    height?: number;
+    fit?: 'cover' | 'contain' | 'inside' | 'outside' | 'fill';
+    format?: 'webp' | 'avif' | 'jpeg' | 'png';
+    quality?: number;
+    v?: string;
+    updatedAt?: string;
+  },
 ): string | null {
   if (!asset?.sys?.id) return null;
   const params = new URLSearchParams();
+  const version = opts?.v ?? opts?.updatedAt ?? asset.sys.updatedAt;
+  if (version) params.set('v', version);
   if (opts?.width) params.set('w', String(opts.width));
+  if (opts?.height) params.set('h', String(opts.height));
+  if (opts?.fit) params.set('fit', opts.fit);
   if (opts?.format) params.set('fmt', opts.format);
   if (opts?.quality) params.set('q', String(opts.quality));
   const qs = params.toString();

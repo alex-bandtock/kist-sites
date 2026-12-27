@@ -2,12 +2,21 @@ import { Hono } from 'hono';
 import type { HostVariables } from '../middleware/host.js';
 
 const SAFE_ASSET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const SAFE_VERSION_RE = /^[a-zA-Z0-9._:-]{1,64}$/;
 const ALLOWED_FORMATS = new Set(['webp', 'avif', 'jpeg', 'png']);
+const ALLOWED_FITS = new Set(['cover', 'contain', 'inside', 'outside', 'fill']);
+
+function parseBoundedInt(raw: string | undefined, min: number, max: number): string | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const num = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(num) || num < min || num > max) return null;
+  return String(num);
+}
 
 /**
  * First-party edge-cached media proxy (`/_media/:assetId`).
- * Streams on-the-fly WebP/AVIF transforms from Kist CMS `/api/media/:space/:assetId`
- * without duplicating storage and while keeping CSP `img-src 'self'`.
+ * Streams on-the-fly WebP/AVIF transforms and document downloads from Kist CMS
+ * `/api/media/:space/:assetId` without duplicating storage and while keeping CSP `img-src 'self'`.
  */
 export function createMediaProxyRoutes(deps: { fetchImpl?: typeof fetch } = {}) {
   const fetchFn = deps.fetchImpl ?? fetch;
@@ -27,22 +36,53 @@ export function createMediaProxyRoutes(deps: { fetchImpl?: typeof fetch } = {}) 
       tenant.site.kistBaseUrl,
     );
 
-    const w = c.req.query('w');
-    if (w && /^\d{2,4}$/.test(w)) {
-      upstream.searchParams.set('w', w);
+    const w = parseBoundedInt(c.req.query('w'), 16, 4096);
+    if (w) upstream.searchParams.set('w', w);
+
+    const h = parseBoundedInt(c.req.query('h'), 16, 4096);
+    if (h) upstream.searchParams.set('h', h);
+
+    const fit = c.req.query('fit');
+    if (fit && ALLOWED_FITS.has(fit)) {
+      upstream.searchParams.set('fit', fit);
     }
-    const fmt = c.req.query('fmt');
-    if (fmt && ALLOWED_FORMATS.has(fmt)) {
-      upstream.searchParams.set('format', fmt);
+
+    // Kist CMS expects `fm` (not `format`); accept either `fm` or `fmt` from callers
+    const fm = c.req.query('fm') ?? c.req.query('fmt');
+    if (fm && ALLOWED_FORMATS.has(fm)) {
+      upstream.searchParams.set('fm', fm);
     }
-    const q = c.req.query('q');
-    if (q && /^\d{1,3}$/.test(q)) {
-      upstream.searchParams.set('q', q);
+
+    const q = parseBoundedInt(c.req.query('q'), 1, 100);
+    if (q) upstream.searchParams.set('q', q);
+
+    const v = c.req.query('v');
+    if (v && SAFE_VERSION_RE.test(v)) {
+      upstream.searchParams.set('v', v);
+    }
+
+    const upstreamHeaders: Record<string, string> = {
+      Accept: c.req.header('accept') ?? '*/*',
+    };
+    const ifNoneMatch = c.req.header('if-none-match');
+    if (ifNoneMatch) {
+      upstreamHeaders['If-None-Match'] = ifNoneMatch;
     }
 
     const res = await fetchFn(upstream.toString(), {
-      headers: { Accept: c.req.header('accept') ?? '*/*' },
+      headers: upstreamHeaders,
     });
+
+    const cacheControl = 'public, max-age=31536000, immutable';
+
+    if (res.status === 304) {
+      const headers = new Headers();
+      const etag = res.headers.get('etag');
+      if (etag) headers.set('ETag', etag);
+      headers.set('Cache-Control', res.headers.get('cache-control') ?? cacheControl);
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(null, { status: 304, headers });
+    }
 
     if (!res.ok) {
       return c.text('Asset not found', res.status === 404 ? 404 : 502);
@@ -51,9 +91,11 @@ export function createMediaProxyRoutes(deps: { fetchImpl?: typeof fetch } = {}) 
     const headers = new Headers();
     const contentType = res.headers.get('content-type');
     if (contentType) headers.set('Content-Type', contentType);
+    const contentDisposition = res.headers.get('content-disposition');
+    if (contentDisposition) headers.set('Content-Disposition', contentDisposition);
     const etag = res.headers.get('etag');
     if (etag) headers.set('ETag', etag);
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cache-Control', cacheControl);
     headers.set('X-Content-Type-Options', 'nosniff');
 
     return new Response(res.body, { status: 200, headers });

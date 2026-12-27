@@ -40,6 +40,12 @@ describe('Kist CMS webhook cache invalidation', () => {
           isCanonical: true,
           status: 'active',
           cloudflareHostnameId: 'cf_123',
+          sslStatus: 'active',
+          verificationTxtName: null,
+          verificationTxtValue: null,
+          lastCheckedAt: null,
+          lastError: null,
+          dnsVerifiedAt: null,
           createdAt: new Date(),
           updatedAt: new Date(),
         },
@@ -49,9 +55,22 @@ describe('Kist CMS webhook cache invalidation', () => {
 
     const store: SiteStore = {
       ping: async () => true,
+      findById: async (id) => (id === record.site.id ? record : null),
       findBySubdomain: async () => record,
       findByCustomDomain: async () => record,
       findBySpaceSlug: async (slug) => (slug === 'forth-community-pantry' ? record : null),
+      listSites: async () => [record],
+      createSite: async () => record,
+      updateSiteThemeConfig: async () => record.site,
+      updateSiteKistKeys: async () => record.site,
+      deleteSite: async () => true,
+      listCustomDomains: async () => record.customDomains,
+      getCustomDomain: async (_siteId, domainId) =>
+        record.customDomains.find((d) => d.id === domainId) ?? null,
+      createCustomDomain: async () => record.customDomains[0]!,
+      updateCustomDomain: async () => record.customDomains[0]!,
+      setCanonicalCustomDomain: async () => record.customDomains[0]!,
+      deleteCustomDomain: async () => true,
       recordWebhookDelivery: async ({ deliveryId }) => {
         if (seenDeliveries.has(deliveryId)) return 'duplicate';
         seenDeliveries.add(deliveryId);

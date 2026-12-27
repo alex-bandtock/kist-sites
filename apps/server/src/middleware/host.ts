@@ -1,21 +1,34 @@
+import { domainToASCII } from 'node:url';
 import type { MiddlewareHandler } from 'hono';
 import type { TtlLruCache } from '../cache/lru.js';
 import type { ResolvedSiteRecord, SiteStore } from '../db/index.js';
 
-const VALID_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const VALID_HOSTNAME_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+const FORBIDDEN_HOST_CHARS_RE = /[\s/?#\\@]/;
+const DOTTED_QUAD_IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 export function normalizeHost(rawHost: string | undefined | null): string | null {
-  if (!rawHost) return null;
+  if (!rawHost || CONTROL_CHARS_RE.test(rawHost)) return null;
   // Take first value if comma-separated proxy header
-  const first = rawHost.split(',')[0]?.trim().toLowerCase() ?? '';
+  const first = rawHost.split(',')[0]?.trim() ?? '';
   if (!first) return null;
   // Strip optional :port (IPv4/hostname)
   const withoutPort = first.replace(/:\d+$/, '');
   const trimmedDot = withoutPort.endsWith('.') ? withoutPort.slice(0, -1) : withoutPort;
-  if (!trimmedDot || trimmedDot.length > 253 || !VALID_HOSTNAME_RE.test(trimmedDot)) {
+  if (!trimmedDot || FORBIDDEN_HOST_CHARS_RE.test(trimmedDot)) return null;
+
+  // Convert internationalised domain names (IDNA) to ASCII punycode
+  const ascii = domainToASCII(trimmedDot).toLowerCase();
+  if (!ascii || ascii.length > 253 || !VALID_HOSTNAME_RE.test(ascii)) {
     return null;
   }
-  return trimmedDot;
+  // Reject WHATWG domainToASCII() IPv4 shorthand coercions (e.g. 0x7f000001, 2130706433, 0177.0.0.1, 127.1 -> 127.0.0.1)
+  if (DOTTED_QUAD_IPV4_RE.test(ascii) && trimmedDot.toLowerCase() !== ascii) {
+    return null;
+  }
+  return ascii;
 }
 
 export function extractSubdomain(host: string, suffix: string): string | null {
@@ -26,6 +39,31 @@ export function extractSubdomain(host: string, suffix: string): string | null {
   // Only single-label subdomains (e.g. `forth-pantry.kistsites.org.uk`)
   if (!sub || sub.includes('.')) return null;
   return sub;
+}
+
+/**
+ * Evicts a site's platform subdomain and any associated custom domain hostnames
+ * from the in-memory tenant resolution cache.
+ */
+export function evictTenantCacheForSite(
+  tenantCache: TtlLruCache<string, ResolvedSiteRecord | null>,
+  params: {
+    subdomain: string;
+    subdomainSuffix: string;
+    hostnames?: readonly string[];
+  },
+): void {
+  const cleanSuffix = params.subdomainSuffix.toLowerCase().replace(/^\.+/, '');
+  const subHost = normalizeHost(`${params.subdomain}.${cleanSuffix}`);
+  if (subHost) {
+    tenantCache.delete(subHost);
+  }
+  for (const raw of params.hostnames ?? []) {
+    const normalized = normalizeHost(raw);
+    if (normalized) {
+      tenantCache.delete(normalized);
+    }
+  }
 }
 
 export interface HostVariables {

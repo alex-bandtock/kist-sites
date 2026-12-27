@@ -4,6 +4,10 @@ import { createCloudflareUrlPurger, createNoopPurger } from './cache/purger.js';
 import { loadEnv } from './config/env.js';
 import { createSecretCipher } from './crypto/secrets.js';
 import { createPostgresSiteStore, runMigrations } from './db/index.js';
+import {
+  createCloudflareDomainProvider,
+  createNoopDomainProvider,
+} from './domains/provider.js';
 
 async function main() {
   const env = loadEnv();
@@ -26,6 +30,15 @@ async function main() {
         })
       : createNoopPurger();
 
+  const domainProvider =
+    env.CLOUDFLARE_ZONE_ID && env.CLOUDFLARE_API_TOKEN
+      ? createCloudflareDomainProvider({
+          zoneId: env.CLOUDFLARE_ZONE_ID,
+          apiToken: env.CLOUDFLARE_API_TOKEN,
+          fallbackOrigin: env.CLOUDFLARE_FALLBACK_ORIGIN,
+        })
+      : createNoopDomainProvider();
+
   const app = createApp({
     controlHost: env.PLATFORM_CONTROL_HOST,
     subdomainSuffix: env.PLATFORM_SUBDOMAIN_SUFFIX,
@@ -34,6 +47,8 @@ async function main() {
     store,
     cipher,
     purger,
+    domainProvider,
+    fallbackOrigin: env.CLOUDFLARE_FALLBACK_ORIGIN,
   });
 
   const server = serve(

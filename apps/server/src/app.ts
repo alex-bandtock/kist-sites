@@ -3,6 +3,7 @@ import { TtlLruCache } from './cache/lru.js';
 import type { CachePurger } from './cache/purger.js';
 import type { SecretCipher } from './crypto/secrets.js';
 import type { ResolvedSiteRecord, SiteStore } from './db/index.js';
+import { createNoopDomainProvider, type DomainProvider } from './domains/provider.js';
 import {
   createKistSiteContentClient,
   type ContentClientFactory,
@@ -34,6 +35,8 @@ export interface CreateAppDeps {
   store: SiteStore;
   cipher: SecretCipher;
   purger: CachePurger;
+  domainProvider?: DomainProvider;
+  fallbackOrigin?: string;
   createContentClient?: ContentClientFactory;
   fetchImpl?: typeof fetch;
 }
@@ -45,6 +48,10 @@ export function createApp(deps: CreateAppDeps) {
 
   const tenantCache = new TtlLruCache<string, ResolvedSiteRecord | null>(500, 60_000);
   const createContentClient = deps.createContentClient ?? createKistSiteContentClient;
+  const _domainProvider = deps.domainProvider ?? createNoopDomainProvider();
+  const _fallbackOrigin = deps.fallbackOrigin ?? 'fallback.kistsites.org.uk';
+  void _domainProvider;
+  void _fallbackOrigin;
 
   // Global security headers (CSP nonce, HSTS, nosniff, Referrer-Policy)
   app.use('*', createSecurityHeadersMiddleware());
