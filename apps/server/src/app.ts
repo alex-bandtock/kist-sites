@@ -83,6 +83,19 @@ export function createApp(deps: CreateAppDeps) {
   );
   app.use('*', createPreviewMiddleware({ previewSigningSecret: deps.previewSigningSecret }));
 
+  // Control plane root info (registered before public site routes so GET / is not shadowed)
+  app.get('/', (c, next) => {
+    if (c.get('isControlPlane')) {
+      c.header('Cache-Control', 'no-store');
+      return c.json({
+        service: 'kist-sites',
+        status: 'ok',
+        message: 'Kist Sites multi-tenant control plane',
+      });
+    }
+    return next();
+  });
+
   app.route(
     '/',
     createPreviewRoutes({
@@ -93,19 +106,6 @@ export function createApp(deps: CreateAppDeps) {
   app.route('/', createMediaProxyRoutes({ fetchImpl: deps.fetchImpl }));
   app.route('/', createSeoRoutes({ cipher: deps.cipher, createContentClient }));
   app.route('/', createPublicSiteRoutes({ cipher: deps.cipher, createContentClient }));
-
-  // Control plane root info
-  app.get('/', (c) => {
-    if (c.get('isControlPlane')) {
-      c.header('Cache-Control', 'no-store');
-      return c.json({
-        service: 'kist-sites',
-        status: 'ok',
-        message: 'Kist Sites multi-tenant control plane',
-      });
-    }
-    return c.text('Not found', 404);
-  });
 
   app.notFound((c) => c.text('Not found', 404));
 

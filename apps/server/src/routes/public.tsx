@@ -1,11 +1,17 @@
 import { Hono, type Context } from 'hono';
+import { CustomPage } from '../blocks/renderer.js';
+import { parsePageSections } from '../blocks/schema.js';
 import type { SecretCipher } from '../crypto/secrets.js';
 import type { ContentClientFactory } from '../kist/blueprinted.js';
-import { localizedPath, SUPPORTED_SECONDARY_LOCALES } from '../kist/urls.js';
+import {
+  isReservedPageSlug,
+  localizedPath,
+  SUPPORTED_SECONDARY_LOCALES,
+} from '../kist/urls.js';
 import type { HostVariables } from '../middleware/host.js';
 import type { PreviewVariables } from '../middleware/preview.js';
 import type { SecurityVariables } from '../middleware/security.js';
-import { CairnLayout } from '../themes/cairn/Layout.js';
+import { SiteLayout } from '../themes/SiteLayout.js';
 import {
   AboutPage,
   AccessibilityStatementPage,
@@ -27,6 +33,8 @@ import {
 type AppVariables = HostVariables & PreviewVariables & SecurityVariables;
 
 const PUBLIC_CACHE_CONTROL = 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400';
+
+export { isReservedPageSlug };
 
 export function createPublicSiteRoutes(deps: {
   cipher: SecretCipher;
@@ -92,7 +100,7 @@ export function createPublicSiteRoutes(deps: {
 
       const canonicalUrl = buildCanonical(c, locale, '/');
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={org}
           locale={locale}
@@ -119,13 +127,18 @@ export function createPublicSiteRoutes(deps: {
             locale={locale}
             defaultLocale={tenant.site.defaultLocale}
           />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
     // Trailing slash for secondary locale root (/gd/)
     if (prefix) {
-      router.get(`${prefix}/`, (c) => c.redirect(prefix, 301));
+      router.get(`${prefix}/`, (c) => {
+        if (c.get('isControlPlane') || !c.get('tenant')) {
+          return c.text('Not found', 404);
+        }
+        return c.redirect(prefix, 301);
+      });
     }
 
     // Services
@@ -141,7 +154,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -156,7 +169,7 @@ export function createPublicSiteRoutes(deps: {
             locale={locale}
             defaultLocale={tenant.site.defaultLocale}
           />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -175,7 +188,7 @@ export function createPublicSiteRoutes(deps: {
       if (!service) return c.text('Service not found', 404);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -187,7 +200,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <ServiceDetailPage service={service} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -204,7 +217,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -219,7 +232,7 @@ export function createPublicSiteRoutes(deps: {
             locale={locale}
             defaultLocale={tenant.site.defaultLocale}
           />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -238,7 +251,7 @@ export function createPublicSiteRoutes(deps: {
       if (!event) return c.text('Event not found', 404);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -259,7 +272,7 @@ export function createPublicSiteRoutes(deps: {
           }}
         >
           <EventDetailPage event={event} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -276,7 +289,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -291,7 +304,7 @@ export function createPublicSiteRoutes(deps: {
             locale={locale}
             defaultLocale={tenant.site.defaultLocale}
           />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -310,7 +323,7 @@ export function createPublicSiteRoutes(deps: {
       if (!story) return c.text('Story not found', 404);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -328,7 +341,7 @@ export function createPublicSiteRoutes(deps: {
           }}
         >
           <NewsDetailPage story={story} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -345,7 +358,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -360,7 +373,7 @@ export function createPublicSiteRoutes(deps: {
             locale={locale}
             defaultLocale={tenant.site.defaultLocale}
           />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -379,7 +392,7 @@ export function createPublicSiteRoutes(deps: {
       if (!appeal) return c.text('Appeal not found', 404);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -391,7 +404,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <AppealDetailPage appeal={appeal} org={orgEntry?.fields ?? null} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -408,7 +421,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -419,7 +432,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <TeamPage members={members} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -436,7 +449,7 @@ export function createPublicSiteRoutes(deps: {
       ]);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -447,7 +460,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <PoliciesPage policies={policies} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -460,7 +473,7 @@ export function createPublicSiteRoutes(deps: {
       const orgEntry = await getClient(c).getOrgProfile(locale);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -471,7 +484,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <AboutPage org={orgEntry?.fields ?? null} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -483,7 +496,7 @@ export function createPublicSiteRoutes(deps: {
       const orgEntry = await getClient(c).getOrgProfile(locale);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -494,7 +507,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <ContactPage org={orgEntry?.fields ?? null} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -506,7 +519,7 @@ export function createPublicSiteRoutes(deps: {
       const orgEntry = await getClient(c).getOrgProfile(locale);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -517,7 +530,7 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <AccessibilityStatementPage org={orgEntry?.fields ?? null} />
-        </CairnLayout>,
+        </SiteLayout>,
       );
     });
 
@@ -529,7 +542,7 @@ export function createPublicSiteRoutes(deps: {
       const orgEntry = await getClient(c).getOrgProfile(locale);
       applyPublicCacheHeaders(c);
       return c.html(
-        <CairnLayout
+        <SiteLayout
           site={tenant.site}
           org={orgEntry?.fields ?? null}
           locale={locale}
@@ -540,7 +553,123 @@ export function createPublicSiteRoutes(deps: {
           isPreview={c.get('isPreview')}
         >
           <PrivacyPolicyPage org={orgEntry?.fields ?? null} />
-        </CairnLayout>,
+        </SiteLayout>,
+      );
+    });
+  }
+
+  function registerPageSlugRoute(prefix: string, forcedLocale?: string) {
+    const routePattern = prefix ? `${prefix}/:slug` : '/:slug';
+
+    router.get(routePattern, async (c, next) => {
+      if (c.get('isControlPlane')) return next();
+      const tenant = c.get('tenant');
+      if (!tenant) return c.text('Not found', 404);
+
+      const locale = forcedLocale
+        ? tenant.site.enabledLocales.includes(forcedLocale)
+          ? forcedLocale
+          : null
+        : tenant.site.defaultLocale;
+      if (!locale) return c.text('Not found', 404);
+
+      const slug = c.req.param('slug');
+      if (!slug || isReservedPageSlug(slug)) return c.text('Not found', 404);
+
+      const client = getClient(c);
+      const [orgEntry, page] = await Promise.all([
+        client.getOrgProfile(locale),
+        client.getPageBySlug(locale, slug),
+      ]);
+      if (!page) return c.text('Page not found', 404);
+
+      const sections = parsePageSections(page.fields.sections);
+      let needServices = false;
+      let needEvents = false;
+      let needNews = false;
+      let needAppeals = false;
+      let needPolicies = false;
+
+      for (const sec of sections) {
+        if (sec.type === 'blueprint_feed') {
+          if (sec.contentType === 'support_service') needServices = true;
+          if (sec.contentType === 'event') needEvents = true;
+          if (sec.contentType === 'news_story') needNews = true;
+          if (sec.contentType === 'fundraising_appeal') needAppeals = true;
+        } else if (sec.type === 'document_list') {
+          needPolicies = true;
+        }
+      }
+
+      const [services, events, news, appeals, policies] = await Promise.all([
+        needServices ? client.getServices(locale, 12) : Promise.resolve([]),
+        needEvents ? client.getEvents(locale, 12) : Promise.resolve([]),
+        needNews ? client.getNews(locale, 12) : Promise.resolve([]),
+        needAppeals ? client.getAppeals(locale, 12) : Promise.resolve([]),
+        needPolicies ? client.getPolicies(locale) : Promise.resolve([]),
+      ]);
+
+      const org = orgEntry?.fields ?? null;
+      applyPublicCacheHeaders(c);
+
+      const currentPath = `/${slug}`;
+      const canonicalUrl = buildCanonical(c, locale, currentPath);
+      const homeUrl = buildCanonical(c, locale, '/');
+      const description = page.fields.seoDescription || page.fields.summary;
+
+      return c.html(
+        <SiteLayout
+          site={tenant.site}
+          org={org}
+          locale={locale}
+          currentPath={currentPath}
+          canonicalUrl={canonicalUrl}
+          title={page.fields.title}
+          description={description}
+          cspNonce={c.get('cspNonce')}
+          isPreview={c.get('isPreview')}
+          jsonLd={[
+            {
+              '@context': 'https://schema.org',
+              '@type': 'WebPage',
+              name: page.fields.title,
+              url: canonicalUrl,
+              ...(description ? { description } : {}),
+            },
+            {
+              '@context': 'https://schema.org',
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                {
+                  '@type': 'ListItem',
+                  position: 1,
+                  name: org?.name || 'Home',
+                  item: homeUrl,
+                },
+                {
+                  '@type': 'ListItem',
+                  position: 2,
+                  name: page.fields.title,
+                  item: canonicalUrl,
+                },
+              ],
+            },
+          ]}
+        >
+          <CustomPage
+            page={page}
+            data={{
+              org,
+              locale,
+              defaultLocale: tenant.site.defaultLocale,
+              services,
+              events,
+              news,
+              appeals,
+              policies,
+            }}
+          />
+        </SiteLayout>,
       );
     });
   }
@@ -550,6 +679,12 @@ export function createPublicSiteRoutes(deps: {
   for (const loc of SUPPORTED_SECONDARY_LOCALES) {
     registerLocalizedRoutes(`/${loc}`, loc);
   }
+
+  // Register dynamic CMS `page` blueprint routes LAST so static & localized routes take precedence
+  for (const loc of SUPPORTED_SECONDARY_LOCALES) {
+    registerPageSlugRoute(`/${loc}`, loc);
+  }
+  registerPageSlugRoute('');
 
   return router;
 }

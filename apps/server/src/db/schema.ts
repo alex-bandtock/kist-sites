@@ -10,12 +10,23 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+export interface NavItemConfig {
+  id: string;
+  href: string;
+  labels: Record<string, string>;
+  visible?: boolean;
+}
+
 export interface SiteThemeConfig {
   themeId: 'cairn' | 'civic' | 'beacon';
   primaryColor: string;
   accentColor?: string;
   showDonateCta: boolean;
   donateCtaLabel?: string;
+  navItems?: NavItemConfig[];
+  headerWordmark?: string | null;
+  showGiftAidBadge?: boolean;
+  footerNote?: string | null;
   enabledSections: {
     services: boolean;
     events: boolean;

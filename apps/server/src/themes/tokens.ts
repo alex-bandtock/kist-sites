@@ -1,6 +1,19 @@
 import type { SiteThemeConfig } from '../db/schema.js';
 import { pickAccessibleInk, validateBrandColor } from './contrast.js';
 
+export type ThemeId = 'cairn' | 'civic' | 'beacon';
+
+export interface ThemeTokenPreset {
+  surface: string;
+  surfaceAlt: string;
+  ink: string;
+  inkMuted: string;
+  border: string;
+  focusRing: string;
+  defaultPrimary: string;
+  defaultAccent: string;
+}
+
 export interface ResolvedThemeTokens {
   surface: string;
   surfaceAlt: string;
@@ -14,33 +27,69 @@ export interface ResolvedThemeTokens {
   focusRing: string;
 }
 
-const DEFAULT_PRIMARY = '#1E4D3B';
-const DEFAULT_ACCENT = '#8C3B2B';
-
-export function resolveThemeTokens(config: SiteThemeConfig): ResolvedThemeTokens {
-  const surface = config.themeId === 'civic' ? '#FFFFFF' : '#FAF8F5';
-  const surfaceAlt = config.themeId === 'civic' ? '#F3F4F6' : '#F1ECE4';
-
-  const primaryReport = validateBrandColor(config.primaryColor, surface);
-  const primary = primaryReport.valid ? config.primaryColor : DEFAULT_PRIMARY;
-  const primaryInk = pickAccessibleInk(primary);
-
-  const rawAccent = config.accentColor ?? DEFAULT_ACCENT;
-  const accentReport = validateBrandColor(rawAccent, surface);
-  const accent = accentReport.valid ? rawAccent : DEFAULT_ACCENT;
-  const accentInk = pickAccessibleInk(accent);
-
-  return {
-    surface,
-    surfaceAlt,
+export const THEME_TOKEN_PRESETS: Record<ThemeId, ThemeTokenPreset> = {
+  cairn: {
+    surface: '#FAF8F5',
+    surfaceAlt: '#F1ECE4',
     ink: '#161A1D',
     inkMuted: '#4A5560',
     border: '#D5CFC5',
+    focusRing: '#FFDD00',
+    defaultPrimary: '#1E4D3B',
+    defaultAccent: '#8C3B2B',
+  },
+  civic: {
+    surface: '#FFFFFF',
+    surfaceAlt: '#F3F4F6',
+    ink: '#0B0C0C',
+    inkMuted: '#454A4C',
+    border: '#B1B4B6',
+    focusRing: '#FFDD00',
+    defaultPrimary: '#003078',
+    defaultAccent: '#005A30',
+  },
+  beacon: {
+    surface: '#FFFFFF',
+    surfaceAlt: '#F5F7FA',
+    ink: '#111827',
+    inkMuted: '#4B5563',
+    border: '#D1D5DB',
+    focusRing: '#FFDD00',
+    defaultPrimary: '#0F4C81',
+    defaultAccent: '#B91C1C',
+  },
+};
+
+export function getThemeTokenPreset(themeId?: string): ThemeTokenPreset {
+  if (themeId === 'civic' || themeId === 'beacon' || themeId === 'cairn') {
+    return THEME_TOKEN_PRESETS[themeId];
+  }
+  return THEME_TOKEN_PRESETS.cairn;
+}
+
+export function resolveThemeTokens(config: SiteThemeConfig): ResolvedThemeTokens {
+  const preset = getThemeTokenPreset(config.themeId);
+
+  const primaryReport = validateBrandColor(config.primaryColor, preset.surface);
+  const primary = primaryReport.valid ? config.primaryColor.trim() : preset.defaultPrimary;
+  const primaryInk = pickAccessibleInk(primary);
+
+  const rawAccent = config.accentColor ?? preset.defaultAccent;
+  const accentReport = validateBrandColor(rawAccent, preset.surface);
+  const accent = accentReport.valid ? rawAccent.trim() : preset.defaultAccent;
+  const accentInk = pickAccessibleInk(accent);
+
+  return {
+    surface: preset.surface,
+    surfaceAlt: preset.surfaceAlt,
+    ink: preset.ink,
+    inkMuted: preset.inkMuted,
+    border: preset.border,
     primary,
     primaryInk,
     accent,
     accentInk,
-    focusRing: '#FFDD00',
+    focusRing: preset.focusRing,
   };
 }
 

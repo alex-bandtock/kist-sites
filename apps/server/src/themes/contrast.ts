@@ -7,6 +7,7 @@ export interface RgbColor {
 }
 
 export function parseHexColor(hex: string): RgbColor | null {
+  if (typeof hex !== 'string') return null;
   const match = HEX_COLOR_RE.exec(hex.trim());
   if (!match) return null;
   const value = match[1];

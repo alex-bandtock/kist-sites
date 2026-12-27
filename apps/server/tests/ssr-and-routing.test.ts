@@ -154,6 +154,8 @@ function makeFixture() {
       getAppealBySlug: async () => null,
       getTeam: async () => [],
       getPolicies: async () => [],
+      getPages: async () => [],
+      getPageBySlug: async () => null,
     };
     return client;
   };

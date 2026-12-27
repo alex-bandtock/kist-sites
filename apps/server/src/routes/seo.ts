@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { SecretCipher } from '../crypto/secrets.js';
 import type { ContentClientFactory } from '../kist/blueprinted.js';
-import { localizedPath } from '../kist/urls.js';
+import { isReservedPageSlug, localizedPath } from '../kist/urls.js';
 import type { HostVariables } from '../middleware/host.js';
 
 function escapeXml(value: string): string {
@@ -51,14 +51,15 @@ export function createSeoRoutes(deps: {
     const locales =
       tenant.site.enabledLocales.length > 0 ? tenant.site.enabledLocales : [defLocale];
 
-    const [services, events, news, appeals] = await Promise.all([
+    const [services, events, news, appeals, pages] = await Promise.all([
       client.getServices(defLocale, 100),
       client.getEvents(defLocale, 100),
       client.getNews(defLocale, 100),
       client.getAppeals(defLocale, 100),
+      client.getPages(defLocale, 100),
     ]);
 
-    const paths: string[] = [
+    const pathSet = new Set<string>([
       '/',
       '/about',
       '/services',
@@ -74,7 +75,14 @@ export function createSeoRoutes(deps: {
       ...events.map((e) => `/events/${e.fields.slug}`),
       ...news.map((n) => `/news/${n.fields.slug}`),
       ...appeals.map((a) => `/appeals/${a.fields.slug}`),
-    ];
+    ]);
+    for (const pg of pages) {
+      const slug = pg.fields.slug?.trim();
+      if (slug && !isReservedPageSlug(slug)) {
+        pathSet.add(`/${slug}`);
+      }
+    }
+    const paths = Array.from(pathSet);
 
     const origin = `https://${tenant.canonicalHost}`;
     const urlNodes = paths.flatMap((rel) =>

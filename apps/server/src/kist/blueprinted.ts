@@ -105,6 +105,14 @@ export interface PolicyDocumentFields {
   financialYear?: string;
 }
 
+export interface PageFields {
+  title: string;
+  slug: string;
+  summary?: string;
+  seoDescription?: string;
+  sections?: unknown;
+}
+
 export interface SiteContentClient {
   getOrgProfile(locale: string): Promise<KistEntry<OrgProfileFields> | null>;
   getServices(locale: string, limit?: number): Promise<KistEntry<SupportServiceFields>[]>;
@@ -117,6 +125,8 @@ export interface SiteContentClient {
   getAppealBySlug(locale: string, slug: string): Promise<KistEntry<FundraisingAppealFields> | null>;
   getTeam(locale: string): Promise<KistEntry<TeamMemberFields>[]>;
   getPolicies(locale: string): Promise<KistEntry<PolicyDocumentFields>[]>;
+  getPages(locale: string, limit?: number): Promise<KistEntry<PageFields>[]>;
+  getPageBySlug(locale: string, slug: string): Promise<KistEntry<PageFields> | null>;
 }
 
 export type ContentClientFactory = (params: {
@@ -248,5 +258,19 @@ export function createKistSiteContentClient(params: {
         limit: 100,
         order: '-fields.effectiveDate',
       }),
+    getPages: (locale, limit = 100) =>
+      safeEntries<PageFields>('page', {
+        locale,
+        limit,
+        order: 'fields.title',
+      }),
+    async getPageBySlug(locale, slug) {
+      const items = await safeEntries<PageFields>('page', {
+        locale,
+        limit: 1,
+        filters: { slug },
+      });
+      return items[0] ?? null;
+    },
   };
 }

@@ -3,6 +3,28 @@ import type { ResolvedSiteRecord } from '../db/index.js';
 export const SUPPORTED_SECONDARY_LOCALES = ['gd', 'cy'] as const;
 export type SupportedLocale = 'en-GB' | 'gd' | 'cy';
 
+const RESERVED_PAGE_SLUGS = new Set([
+  'auth',
+  'api',
+  'healthz',
+  'readyz',
+  'robots.txt',
+  'sitemap.xml',
+  'rss.xml',
+]);
+
+/**
+ * Returns true if a CMS `page` slug is reserved for platform/system routes
+ * or contains unsafe path traversal / separator characters.
+ */
+export function isReservedPageSlug(slug: string): boolean {
+  const trimmed = slug.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('_')) return true;
+  if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) return true;
+  return RESERVED_PAGE_SLUGS.has(trimmed.toLowerCase());
+}
+
 export function localePrefix(locale: string, defaultLocale: string): string {
   return locale === defaultLocale ? '' : `/${locale}`;
 }
@@ -93,6 +115,14 @@ export function planPurgeUrls(params: {
       break;
     case 'policy_document':
       relativePaths.add('/policies');
+      break;
+    case 'page':
+      if (slug) {
+        const cleanSlug = slug.replace(/^\/+/, '');
+        if (cleanSlug && !isReservedPageSlug(cleanSlug)) {
+          relativePaths.add(`/${cleanSlug}`);
+        }
+      }
       break;
     default:
       // Broad fallback for content_type.updated or asset events

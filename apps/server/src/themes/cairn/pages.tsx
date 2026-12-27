@@ -1,5 +1,7 @@
 import { raw } from 'hono/html';
-import { renderRichTextToHtml, type KistEntry, type RichTextDocument } from '@kist-cms/sdk';
+import type { KistEntry, RichTextDocument } from '@kist-cms/sdk';
+import { renderNormalizedRichText } from '../../blocks/headings.js';
+import { isSafeBlockUrl } from '../../blocks/schema.js';
 import {
   buildProxiedMediaUrl,
   type EventFields,
@@ -12,9 +14,15 @@ import {
 } from '../../kist/blueprinted.js';
 import { localizedPath } from '../../kist/urls.js';
 
-function RichTextBlock({ doc }: { doc: RichTextDocument | undefined }) {
+function RichTextBlock({
+  doc,
+  minLevel = 2,
+}: {
+  doc: RichTextDocument | undefined;
+  minLevel?: number;
+}) {
   if (!doc) return null;
-  const safeHtml = renderRichTextToHtml(doc);
+  const safeHtml = renderNormalizedRichText(doc, minLevel);
   if (!safeHtml) return null;
   return <div class="ks-prose">{raw(safeHtml)}</div>;
 }
@@ -42,6 +50,8 @@ export function HomePage(props: {
 }) {
   const { org, services, events, news, appeals, locale, defaultLocale } = props;
   const link = (p: string) => localizedPath(p, locale, defaultLocale);
+  const safeDonateUrl =
+    org?.donateUrl && isSafeBlockUrl(org.donateUrl) ? org.donateUrl.trim() : null;
 
   return (
     <>
@@ -52,10 +62,10 @@ export function HomePage(props: {
           <a class="ks-btn" href={link('/services')}>
             Explore our services
           </a>
-          {org?.donateUrl ? (
+          {safeDonateUrl ? (
             <a
               class="ks-btn ks-btn-accent"
-              href={org.donateUrl}
+              href={safeDonateUrl}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -92,16 +102,14 @@ export function HomePage(props: {
                         £{f.raisedAmountGbp?.toLocaleString('en-GB')} raised of £
                         {f.targetAmountGbp?.toLocaleString('en-GB')} ({pct}%)
                       </div>
-                      <div
+                      <progress
                         class="ks-progress"
-                        role="progressbar"
-                        aria-valuenow={pct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
+                        value={pct}
+                        max={100}
                         aria-label={`${f.title} fundraising progress`}
                       >
-                        <div class="ks-progress-bar" style={`width:${pct}%`} />
-                      </div>
+                        {pct}%
+                      </progress>
                     </div>
                   ) : null}
                 </article>
@@ -291,6 +299,8 @@ export function EventsListPage(props: {
 export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
   const f = event.fields;
   const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 960, format: 'webp' });
+  const safeBookingUrl =
+    f.bookingUrl && isSafeBlockUrl(f.bookingUrl) ? f.bookingUrl.trim() : null;
   return (
     <article>
       <h1>{f.title}</h1>
@@ -311,9 +321,9 @@ export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
         </div>
       ) : null}
       <RichTextBlock doc={f.body} />
-      {f.bookingUrl ? (
+      {safeBookingUrl ? (
         <p>
-          <a class="ks-btn" href={f.bookingUrl} target="_blank" rel="noopener noreferrer">
+          <a class="ks-btn" href={safeBookingUrl} target="_blank" rel="noopener noreferrer">
             Book a place
           </a>
         </p>
@@ -402,7 +412,9 @@ export function AppealDetailPage({
   org: OrgProfileFields | null;
 }) {
   const f = appeal.fields;
-  const donateUrl = f.donateUrl || org?.donateUrl;
+  const rawDonateUrl = f.donateUrl || org?.donateUrl;
+  const donateUrl =
+    rawDonateUrl && isSafeBlockUrl(rawDonateUrl) ? rawDonateUrl.trim() : null;
   return (
     <article>
       <h1>{f.title}</h1>
@@ -451,7 +463,7 @@ export function TeamPage({ members }: { members: KistEntry<TeamMemberFields>[] }
                 ) : null}
                 <h2>{m.fields.fullName}</h2>
                 {m.fields.roleTitle ? <p class="ks-meta">{m.fields.roleTitle}</p> : null}
-                <RichTextBlock doc={m.fields.bio} />
+                <RichTextBlock doc={m.fields.bio} minLevel={3} />
               </article>
             );
           })}
@@ -502,11 +514,11 @@ export function AboutPage({ org }: { org: OrgProfileFields | null }) {
     <article>
       <h1>About {org?.name || 'Us'}</h1>
       {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
-      <RichTextBlock doc={org?.about} />
+      <RichTextBlock doc={org?.about} minLevel={2} />
       {org?.safeguardingPolicySummary ? (
         <section aria-labelledby="safeguarding-heading">
           <h2 id="safeguarding-heading">Safeguarding</h2>
-          <RichTextBlock doc={org.safeguardingPolicySummary} />
+          <RichTextBlock doc={org.safeguardingPolicySummary} minLevel={3} />
         </section>
       ) : null}
     </article>
