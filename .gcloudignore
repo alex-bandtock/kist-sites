@@ -1,0 +1,12 @@
+.git
+.gitignore
+.agents
+node_modules
+**/node_modules
+**/dist
+.env
+.env.*
+coverage
+deploy
+*.log
+*.tsbuildinfo
