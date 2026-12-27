@@ -23,6 +23,8 @@ export interface ContentCollectionsPanelProps {
   siteId: string;
   locale: string;
   defaultLocale: string;
+  initialCollectionId?: CollectionBlueprintId | null;
+  initialEntrySlug?: string | null;
   onSelectPreviewPath: (path: string) => void;
   onContentMutated: () => void;
 }
@@ -173,10 +175,14 @@ export function ContentCollectionsPanel({
   siteId,
   locale,
   defaultLocale,
+  initialCollectionId,
+  initialEntrySlug,
   onSelectPreviewPath,
   onContentMutated,
 }: ContentCollectionsPanelProps) {
-  const [activeCollectionId, setActiveCollectionId] = useState<CollectionBlueprintId>('event');
+  const [activeCollectionId, setActiveCollectionId] = useState<CollectionBlueprintId>(
+    initialCollectionId ?? 'event',
+  );
   const [entries, setEntries] = useState<CmsEntryDto[]>([]);
   const [selected, setSelected] = useState<CmsEntryDto | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -194,7 +200,13 @@ export function ContentCollectionsPanel({
 
   const collection = COLLECTIONS.find((c) => c.id === activeCollectionId)!;
 
-  async function loadEntries() {
+  useEffect(() => {
+    if (initialCollectionId && initialCollectionId !== activeCollectionId) {
+      setActiveCollectionId(initialCollectionId);
+    }
+  }, [initialCollectionId]);
+
+  async function loadEntries(autoSelectSlug?: string | null) {
     setLoading(true);
     setError(null);
     try {
@@ -203,7 +215,16 @@ export function ContentCollectionsPanel({
         q: search.trim() || undefined,
         limit: 50,
       });
-      setEntries(res.items ?? []);
+      const list = res.items ?? [];
+      setEntries(list);
+      if (autoSelectSlug) {
+        const match = list.find((item) => (item.slug || item.fields?.slug) === autoSelectSlug);
+        if (match) {
+          setSelected(match);
+          setIsNew(false);
+          hydrate(match, locale);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : `Failed to load ${collection.label}`);
     } finally {
@@ -218,9 +239,13 @@ export function ContentCollectionsPanel({
     setRevisions([]);
     setStatus(null);
     setError(null);
-    onSelectPreviewPath(collection.routeBase);
-    void loadEntries();
-  }, [siteId, activeCollectionId]);
+    onSelectPreviewPath(
+      initialEntrySlug && initialCollectionId === activeCollectionId
+        ? `${collection.routeBase}/${encodeURIComponent(initialEntrySlug)}`
+        : collection.routeBase,
+    );
+    void loadEntries(initialCollectionId === activeCollectionId ? initialEntrySlug : null);
+  }, [siteId, activeCollectionId, initialEntrySlug]);
 
   useEffect(() => {
     if (selected && !isNew) {

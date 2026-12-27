@@ -120,7 +120,13 @@ export function PageBlocksRenderer(props: {
                 section.imageAlt,
             );
             return (
-              <section key={idx} class="ks-block ks-block-hero" aria-labelledby={headingId}>
+              <section
+                key={idx}
+                class="ks-block ks-block-hero"
+                aria-labelledby={headingId}
+                data-kist-block-index={String(idx)}
+                data-kist-block-type={section.type}
+              >
                 <div class={hasImage ? 'ks-hero-grid' : undefined}>
                   <div class="ks-hero-copy">
                     <h2 id={headingId}>{section.heading}</h2>
@@ -165,6 +171,8 @@ export function PageBlocksRenderer(props: {
                   key={idx}
                   class="ks-block ks-block-rich-text"
                   aria-labelledby={headingId}
+                  data-kist-block-index={String(idx)}
+                  data-kist-block-type={section.type}
                 >
                   <h2 id={headingId}>{section.heading}</h2>
                   {safeHtml ? <div class="ks-prose">{raw(safeHtml)}</div> : null}
@@ -172,7 +180,7 @@ export function PageBlocksRenderer(props: {
               );
             }
             return (
-              <div key={idx} class="ks-block ks-block-rich-text">
+              <div key={idx} class="ks-block ks-block-rich-text" data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <div class="ks-prose">{raw(safeHtml)}</div>
               </div>
             );
@@ -181,7 +189,7 @@ export function PageBlocksRenderer(props: {
           case 'blueprint_feed': {
             const limit = section.limit;
             return (
-              <section key={idx} class="ks-block ks-block-feed" aria-labelledby={headingId}>
+              <section key={idx} class="ks-block ks-block-feed" aria-labelledby={headingId} data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <h2 id={headingId}>{section.heading}</h2>
                 {section.contentType === 'event' ? (
                   (data.events ?? []).length === 0 ? (
@@ -303,6 +311,8 @@ export function PageBlocksRenderer(props: {
                 key={idx}
                 class={`ks-block ks-block-cta ks-cta-${section.variant}`}
                 aria-labelledby={headingId}
+                data-kist-block-index={String(idx)}
+                data-kist-block-type={section.type}
               >
                 {section.showGiftAidBadge ? (
                   <p class="ks-giftaid-badge">UK Gift Aid Eligible</p>
@@ -330,7 +340,7 @@ export function PageBlocksRenderer(props: {
 
           case 'impact_stats': {
             return (
-              <section key={idx} class="ks-block ks-block-stats" aria-labelledby={headingId}>
+              <section key={idx} class="ks-block ks-block-stats" aria-labelledby={headingId} data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <h2 id={headingId}>{section.heading}</h2>
                 <dl class="ks-stats-list">
                   {section.items.map((item, itemIdx) => (
@@ -347,7 +357,7 @@ export function PageBlocksRenderer(props: {
 
           case 'faq_accordion': {
             return (
-              <section key={idx} class="ks-block ks-block-faq" aria-labelledby={headingId}>
+              <section key={idx} class="ks-block ks-block-faq" aria-labelledby={headingId} data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <h2 id={headingId}>{section.heading}</h2>
                 <div class="ks-faq-list">
                   {section.items.map((item, itemIdx) => (
@@ -372,7 +382,7 @@ export function PageBlocksRenderer(props: {
               : allPolicies;
             const visibleDocs = filtered.slice(0, section.limit ?? 20);
             return (
-              <section key={idx} class="ks-block ks-block-documents" aria-labelledby={headingId}>
+              <section key={idx} class="ks-block ks-block-documents" aria-labelledby={headingId} data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <h2 id={headingId}>{section.heading}</h2>
                 {visibleDocs.length === 0 ? (
                   <p class="ks-meta">No documents available in this category yet.</p>
@@ -418,7 +428,7 @@ export function PageBlocksRenderer(props: {
 
           case 'contact_panel': {
             return (
-              <section key={idx} class="ks-block ks-block-contact" aria-labelledby={headingId}>
+              <section key={idx} class="ks-block ks-block-contact" aria-labelledby={headingId} data-kist-block-index={String(idx)} data-kist-block-type={section.type}>
                 <h2 id={headingId}>{section.heading || 'Contact Us'}</h2>
                 {section.intro ? <p>{section.intro}</p> : null}
                 <div class="ks-card">
@@ -470,7 +480,7 @@ export function CustomPage(props: {
   const sections = parsePageSections(page.fields.sections);
   const homeHref = localizedPath('/', data.locale, data.defaultLocale);
   return (
-    <article>
+    <article data-kist-page-slug={page.sys.slug || page.fields.slug || ""}>
       <nav class="ks-breadcrumb" aria-label="Breadcrumb">
         <ol>
           <li>

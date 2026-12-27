@@ -28,6 +28,7 @@ import { HomePage } from '../themes/cairn/pages.js';
 import { parseHexColor } from '../themes/contrast.js';
 import { listThemes } from '../themes/registry.js';
 import { resolveThemeTokens, validateBrandColorForTheme } from '../themes/tokens.js';
+import { injectPreviewBridge } from '../preview/bridge.js';
 import { proxyKistAsset } from './media.js';
 
 type AppVariables = HostVariables & PreviewVariables & SecurityVariables & AdminAuthVariables;
@@ -1106,10 +1107,26 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       themeConfig: draftThemeConfig,
     };
 
-    const locale =
+    let locale =
       qLocale && existing.site.enabledLocales.includes(qLocale)
         ? qLocale
         : existing.site.defaultLocale;
+
+    // Detect secondary locale prefix in previewPath (e.g. /gd/services -> locale=gd, routePath=/services)
+    let routePath = previewPath;
+    const locPrefixMatch = routePath.match(/^\/(gd|cy)(?:(\/.*))?$/);
+    if (locPrefixMatch) {
+      const matchedLoc = locPrefixMatch[1]!;
+      if (existing.site.enabledLocales.includes(matchedLoc)) {
+        locale = matchedLoc;
+        routePath = locPrefixMatch[2] || '/';
+      }
+    }
+    if (routePath.length > 1 && routePath.endsWith('/')) {
+      routePath = routePath.slice(0, -1);
+    }
+
+    const initialEditMode = c.req.query('edit') === '1';
 
     let org: import('../kist/blueprinted.js').OrgProfileFields | null = null;
     let bodyNode: ReturnType<typeof HomePage> | null = null;
@@ -1135,11 +1152,17 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       const { CustomPage } = await import('../blocks/renderer.js');
       const {
         AboutPage,
+        AccessibilityStatementPage,
+        AppealDetailPage,
         AppealsListPage,
         ContactPage,
+        EventDetailPage,
         EventsListPage,
+        NewsDetailPage,
         NewsListPage,
         PoliciesPage,
+        PrivacyPolicyPage,
+        ServiceDetailPage,
         ServicesListPage,
         TeamPage,
       } = await import('../themes/cairn/pages.js');
@@ -1170,7 +1193,9 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         });
       };
 
-      if (previewPath === '/') {
+      const segments = routePath.slice(1).split('/').filter(Boolean);
+
+      if (routePath === '/') {
         const homeOverride = await renderBlockPage('home');
         if (homeOverride) {
           bodyNode = homeOverride;
@@ -1191,33 +1216,68 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
             defaultLocale: ephemeralSite.defaultLocale,
           });
         }
-      } else if (previewPath === '/services') {
+      } else if (segments[0] === 'services' && segments.length === 1) {
         const services = await client.getServices(locale).catch(() => []);
         bodyNode = ServicesListPage({ services, locale, defaultLocale: ephemeralSite.defaultLocale });
-      } else if (previewPath === '/events') {
+        pageTitle = 'Support & Services';
+      } else if (segments[0] === 'services' && segments.length === 2) {
+        const service = await client.getServiceBySlug(locale, decodeURIComponent(segments[1]!)).catch(() => null);
+        if (service) {
+          bodyNode = ServiceDetailPage({ service });
+          pageTitle = service.fields.title || pageTitle;
+        }
+      } else if (segments[0] === 'events' && segments.length === 1) {
         const events = await client.getEvents(locale).catch(() => []);
         bodyNode = EventsListPage({ events, locale, defaultLocale: ephemeralSite.defaultLocale });
-      } else if (previewPath === '/news') {
+        pageTitle = 'Events';
+      } else if (segments[0] === 'events' && segments.length === 2) {
+        const event = await client.getEventBySlug(locale, decodeURIComponent(segments[1]!)).catch(() => null);
+        if (event) {
+          bodyNode = EventDetailPage({ event });
+          pageTitle = event.fields.title || pageTitle;
+        }
+      } else if (segments[0] === 'news' && segments.length === 1) {
         const stories = await client.getNews(locale).catch(() => []);
         bodyNode = NewsListPage({ stories, locale, defaultLocale: ephemeralSite.defaultLocale });
-      } else if (previewPath === '/appeals') {
+        pageTitle = 'News & Updates';
+      } else if (segments[0] === 'news' && segments.length === 2) {
+        const story = await client.getNewsBySlug(locale, decodeURIComponent(segments[1]!)).catch(() => null);
+        if (story) {
+          bodyNode = NewsDetailPage({ story });
+          pageTitle = story.fields.title || pageTitle;
+        }
+      } else if (segments[0] === 'appeals' && segments.length === 1) {
         const appeals = await client.getAppeals(locale).catch(() => []);
         bodyNode = AppealsListPage({ appeals, locale, defaultLocale: ephemeralSite.defaultLocale });
-      } else if (previewPath === '/team') {
+        pageTitle = 'Fundraising Appeals';
+      } else if (segments[0] === 'appeals' && segments.length === 2) {
+        const appeal = await client.getAppealBySlug(locale, decodeURIComponent(segments[1]!)).catch(() => null);
+        if (appeal) {
+          bodyNode = AppealDetailPage({ appeal, org });
+          pageTitle = appeal.fields.title || pageTitle;
+        }
+      } else if (routePath === '/team') {
         const members = await client.getTeam(locale).catch(() => []);
         bodyNode = TeamPage({ members });
-      } else if (previewPath === '/policies') {
+        pageTitle = 'Trustees & Team';
+      } else if (routePath === '/policies') {
         const policies = await client.getPolicies(locale).catch(() => []);
         bodyNode = PoliciesPage({ policies });
-      } else if (previewPath === '/about') {
+        pageTitle = 'Policies & Annual Reports';
+      } else if (routePath === '/about') {
         bodyNode = AboutPage({ org });
-      } else if (previewPath === '/contact') {
+        pageTitle = 'About Us';
+      } else if (routePath === '/contact') {
         bodyNode = ContactPage({ org });
-      } else {
-        const slug = previewPath.slice(1).split('/')[0];
-        if (slug) {
-          bodyNode = await renderBlockPage(slug);
-        }
+        pageTitle = 'Contact Us';
+      } else if (routePath === '/accessibility') {
+        bodyNode = AccessibilityStatementPage({ org });
+        pageTitle = 'Accessibility Statement';
+      } else if (routePath === '/privacy') {
+        bodyNode = PrivacyPolicyPage({ org });
+        pageTitle = 'Privacy Policy';
+      } else if (segments.length === 1) {
+        bodyNode = await renderBlockPage(decodeURIComponent(segments[0]!));
       }
     } catch {
       // Graceful fallback: render preview shell with empty content if CMS is unreachable
@@ -1240,22 +1300,29 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     c.header('Cloudflare-CDN-Cache-Control', 'no-store');
     c.header('X-Robots-Tag', 'noindex, nofollow');
 
+    const cspNonce = c.get('cspNonce');
     const htmlNode = SiteLayout({
       site: ephemeralSite,
       org,
       locale,
-      currentPath: previewPath,
-      canonicalUrl: `https://${existing.canonicalHost}${previewPath}`,
+      currentPath: routePath,
+      canonicalUrl: `https://${existing.canonicalHost}${routePath}`,
       title: String(pageTitle),
       description: org?.tagline,
-      cspNonce: c.get('cspNonce'),
+      cspNonce,
       isPreview: false,
       children: bodyNode,
     });
 
     const previewMediaPrefix = `/_admin/preview/${encodeURIComponent(siteId)}/_media/`;
     const rewrittenHtml = String(htmlNode).replaceAll('="/_media/', `="${previewMediaPrefix}`);
-    return c.html(rewrittenHtml);
+    const bridgedHtml = injectPreviewBridge(rewrittenHtml, {
+      siteId,
+      previewPath: routePath,
+      cspNonce,
+      initialEditMode,
+    });
+    return c.html(bridgedHtml);
   });
 
   // 9. Authenticated same-origin media proxy for editor thumbnails & live preview iframe

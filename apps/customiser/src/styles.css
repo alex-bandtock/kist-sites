@@ -872,6 +872,21 @@ body {
   gap: 0.6rem;
 }
 
+.ks-block-card-focused {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(27, 77, 62, 0.22);
+  background: #f2f7f5;
+}
+
+.ks-edit-banner {
+  padding: 0.5rem 0.9rem;
+  background: #eef6f3;
+  color: #143d30;
+  border-bottom: 1px solid #b6d3c7;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
 /* Revision history */
 .ks-revisions-box {
   border: 1px solid var(--border);

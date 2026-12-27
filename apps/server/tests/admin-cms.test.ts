@@ -103,7 +103,26 @@ function makeFixture(opts: { role?: 'editor' | 'admin' | 'super_admin' } = {}) {
         },
       }),
       getServices: async () => [],
-      getServiceBySlug: async () => null,
+      getServiceBySlug: async (locale, slug) =>
+        slug === 'community-food-hub'
+          ? {
+              sys: {
+                id: 'svc-1',
+                contentType: 'support_service',
+                slug: 'community-food-hub',
+                status: 'published',
+                version: 1,
+                locale,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+                publishedAt: '2026-01-01T00:00:00Z',
+              },
+              fields: {
+                title: locale === 'gd' ? 'Ionad Bidhe Coimhearsnachd' : 'Community Food Hub',
+                summary: 'Fresh groceries every Tuesday.',
+              },
+            }
+          : null,
       getEvents: async () => [],
       getEventBySlug: async () => null,
       getNews: async () => [],
@@ -353,5 +372,31 @@ describe('All-in-One Editor CMS proxy, RBAC & convert-homepage', () => {
     );
     expect(crossRes.status).toBe(403);
   });
+
+  it('renders detail routes, switches locale from /gd/ prefix, and injects nonce-signed preview bridge with edit=1', async () => {
+    const { app, siteA, mintSession } = makeFixture();
+    const cookie = await mintSession('editor');
+
+    const svcRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/preview/${siteA.site.id}?path=/services/community-food-hub`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(svcRes.status).toBe(200);
+    const svcHtml = await svcRes.text();
+    expect(svcHtml).toContain('Community Food Hub');
+    expect(svcHtml).toContain('kist-preview:navigate');
+    expect(svcHtml).toContain('"initialEditMode":false');
+
+    const gdRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/preview/${siteA.site.id}?path=/gd/services/community-food-hub&edit=1`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(gdRes.status).toBe(200);
+    const gdHtml = await gdRes.text();
+    expect(gdHtml).toContain('Ionad Bidhe Coimhearsnachd');
+    expect(gdHtml).toContain('"initialEditMode":true');
+    expect(gdHtml).toContain('kist-preview-hover-badge');
+  });
 });
+
 

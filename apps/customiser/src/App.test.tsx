@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { SiteDetailResponse } from './types';
@@ -686,6 +686,77 @@ describe('Site Customiser SPA', () => {
     expect(screen.queryByRole('tab', { name: /Appearance & Brand/i })).toBeNull();
     expect(screen.queryByRole('tab', { name: /Custom Domains/i })).toBeNull();
   });
+
+  it('toggles preview Edit mode, handles browse navigation, opens LinkEditorModal, and deep-links to content', async () => {
+    const { fetchMock } = setupMockFetch();
+    render(<App />);
+
+    const iframe = (await screen.findByTitle('Live site preview')) as HTMLIFrameElement;
+    const editBtn = screen.getByRole('button', { name: 'Edit' });
+    expect(editBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Toggle Edit mode ON
+    fireEvent.click(editBtn);
+    expect(screen.getByRole('button', { name: 'Done editing' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/Edit mode active/i)).toBeTruthy();
+
+    // Browse navigation message from preview iframe updates previewPath and iframe src
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        data: { type: 'kist-preview:navigate', path: '/services' },
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('Preview path').textContent).toBe('/services');
+      expect(iframe.src).toContain('path=%2Fservices');
+    });
+
+    // Clicking Donate CTA in edit mode opens LinkEditorModal and saves to theme API
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        data: {
+          type: 'kist-preview:edit-link',
+          target: { kind: 'donate_cta', label: 'Donate', href: 'https://donate.example.org' },
+        },
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const labelInput = within(dialog).getByLabelText(/Label/i);
+    fireEvent.change(labelInput, { target: { value: 'Give Today' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save & Publish' }));
+
+    await waitFor(() => {
+      const themeCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          url === '/_admin/api/sites/site-1/theme' &&
+          (init?.method ?? 'GET').toUpperCase() === 'PUT',
+      );
+      expect(themeCall).toBeTruthy();
+      expect(String(themeCall![1]?.body)).toContain('Give Today');
+    });
+
+    // Clicking a Service card in edit mode jumps straight to Content -> Services -> entry
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        data: {
+          type: 'kist-preview:edit-target',
+          target: {
+            tab: 'content',
+            collectionId: 'support_service',
+            entrySlug: 'community-food-hub',
+          },
+        },
+      }),
+    );
+    expect(await screen.findByDisplayValue('Community Food Hub')).toBeTruthy();
+  });
 });
+
 
 

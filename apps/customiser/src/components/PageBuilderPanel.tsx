@@ -17,6 +17,7 @@ export interface PageBuilderPanelProps {
   locale: string;
   defaultLocale: string;
   initialSelectSlug?: string | null;
+  focusBlockIndex?: number | null;
   onSelectPreviewPath: (path: string) => void;
   onHomePagePresenceChanged: (exists: boolean) => void;
   onContentMutated: () => void;
@@ -113,6 +114,7 @@ export function PageBuilderPanel({
   locale,
   defaultLocale,
   initialSelectSlug,
+  focusBlockIndex,
   onSelectPreviewPath,
   onHomePagePresenceChanged,
   onContentMutated,
@@ -195,6 +197,14 @@ export function PageBuilderPanel({
       hydrateEditor(selected, locale);
     }
   }, [locale]);
+
+  useEffect(() => {
+    if (focusBlockIndex === null || focusBlockIndex === undefined || loading || !selected) return;
+    const el = document.querySelector(`[data-editor-block-index="${focusBlockIndex}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusBlockIndex, loading, selected]);
 
   const hasHomePage = pages.some((p) => (p.slug || p.fields?.slug) === 'home');
 
@@ -463,7 +473,11 @@ export function PageBuilderPanel({
             </div>
 
             {sections.map((section, idx) => (
-              <div key={idx} className="ks-block-card">
+              <div
+                key={idx}
+                data-editor-block-index={idx}
+                className={`ks-block-card ${focusBlockIndex === idx ? 'ks-block-card-focused' : ''}`}
+              >
                 <div className="ks-section-head">
                   <strong>{BLOCK_LABELS[section.type]}</strong>
                   <div className="ks-inline-actions">

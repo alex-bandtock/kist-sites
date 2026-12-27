@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   getAuthMe,
   getSiteDetail,
-  listCmsEntries,
   listSites,
   logoutSession,
   saveSiteTheme,
 } from './api';
 import { ContentCollectionsPanel } from './components/ContentCollectionsPanel';
 import { DomainWizardPanel } from './components/DomainWizardPanel';
+import { LinkEditorModal, type PreviewLinkTarget } from './components/LinkEditorModal';
 import { MediaLibraryPanel } from './components/MediaLibraryPanel';
 import { OrgProfilePanel } from './components/OrgProfilePanel';
 import { PageBuilderPanel } from './components/PageBuilderPanel';
 import { ThemeAndBrandPanel } from './components/ThemeAndBrandPanel';
 import type {
   AuthSessionDto,
-  CmsEntryDto,
+  CollectionBlueprintId,
   CustomDomainDto,
   SanitizedSiteDto,
   SiteDetailResponse,
@@ -32,6 +32,7 @@ export interface PreviewUrlOptions {
   locale?: string;
   mode?: PreviewMode;
   nonce?: number;
+  editMode?: boolean;
 }
 
 export function buildPreviewUrl(
@@ -71,6 +72,9 @@ export function buildPreviewUrl(
   if (opts.mode) {
     qs.set('mode', opts.mode);
   }
+  if (opts.editMode) {
+    qs.set('edit', '1');
+  }
   if (opts.nonce && opts.nonce > 0) {
     qs.set('v', String(opts.nonce));
   }
@@ -108,14 +112,22 @@ export function App() {
   const [previewPath, setPreviewPath] = useState<string>('/');
   const [previewMode, setPreviewMode] = useState<PreviewMode>('draft');
   const [previewNonce, setPreviewNonce] = useState<number>(0);
-  const [hasHomePage, setHasHomePage] = useState<boolean>(false);
+  const [editMode, setEditMode] = useState<boolean>(false);
+  const [editingLink, setEditingLink] = useState<PreviewLinkTarget | null>(null);
   const [initialPageSlug, setInitialPageSlug] = useState<string | null>(null);
+  const [focusBlockIndex, setFocusBlockIndex] = useState<number | null>(null);
+  const [initialCollectionId, setInitialCollectionId] = useState<CollectionBlueprintId | null>(null);
+  const [initialEntrySlug, setInitialEntrySlug] = useState<string | null>(null);
   const [viewport, setViewport] = useState<PreviewViewport>('desktop');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const editModeRef = useRef<boolean>(false);
+  editModeRef.current = editMode;
 
   useEffect(() => {
     let cancelled = false;
@@ -192,18 +204,6 @@ export function App() {
         setLoading(false);
       });
 
-    // Check whether a custom page with slug "home" exists (best-effort)
-    listCmsEntries(selectedSiteId, { contentType: 'page', limit: 50 })
-      .then((res) => {
-        if (cancelled) return;
-        const found = (res.items ?? []).some((e) => e.slug === 'home');
-        setHasHomePage(found);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setHasHomePage(false);
-      });
-
     return () => {
       cancelled = true;
     };
@@ -216,6 +216,7 @@ export function App() {
       locale,
       mode: previewMode,
       nonce: previewNonce,
+      editMode: editModeRef.current,
     });
   }, [selectedSiteId, draft, previewPath, locale, previewMode, previewNonce]);
 
@@ -228,30 +229,109 @@ export function App() {
     setPreviewNonce((n) => n + 1);
   }, []);
 
-  const handleConvertedHomepage = useCallback((_homeEntry: CmsEntryDto) => {
-    setHasHomePage(true);
-    setInitialPageSlug('home');
-    setPreviewPath('/');
-    setActiveTab('pages');
-    setPreviewNonce((n) => n + 1);
+  const handleJumpToTarget = useCallback(
+    (opts: {
+      tab: 'profile' | 'pages' | 'content' | 'appearance';
+      pageSlug?: string;
+      blockIndex?: number;
+      collectionId?: CollectionBlueprintId;
+      entrySlug?: string;
+    }) => {
+      const targetTab = opts.tab === 'appearance' && !canManageDesign ? 'profile' : opts.tab;
+      setActiveTab(targetTab);
+      if (targetTab === 'pages') {
+        setInitialPageSlug(opts.pageSlug ?? null);
+        setFocusBlockIndex(opts.blockIndex ?? null);
+      } else if (targetTab === 'content') {
+        if (opts.collectionId) setInitialCollectionId(opts.collectionId);
+        setInitialEntrySlug(opts.entrySlug ?? null);
+      }
+    },
+    [canManageDesign],
+  );
+
+  const toggleEditMode = useCallback(() => {
+    setEditMode((prev) => {
+      const next = !prev;
+      editModeRef.current = next;
+      const win = iframeRef.current?.contentWindow;
+      if (win) {
+        win.postMessage({ type: 'kist-preview:set-edit-mode', enabled: next }, window.location.origin);
+      }
+      return next;
+    });
   }, []);
 
-  async function handleSaveTheme() {
-    if (!selectedSiteId || !draft) return;
-    setSaving(true);
-    setSaveStatus(null);
-    setSaveError(null);
-    try {
-      const res = await saveSiteTheme(selectedSiteId, draft);
-      setDraft(res.themeConfig);
-      setSaveStatus('Appearance saved and published.');
-      setPreviewNonce((n) => n + 1);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save appearance');
-    } finally {
-      setSaving(false);
-    }
-  }
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data as Record<string, unknown> | null;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'kist-preview:navigate' && typeof msg.path === 'string') {
+        const rawPath = msg.path.trim();
+        if (!rawPath.startsWith('/') || rawPath.startsWith('//')) return;
+        const locMatch = rawPath.match(/^\/(gd|cy)(?:(\/.*))?$/);
+        if (locMatch && detail?.site.enabledLocales?.includes(locMatch[1]!)) {
+          setLocale(locMatch[1]!);
+          setPreviewPath(locMatch[2] || '/');
+        } else {
+          setPreviewPath(rawPath);
+        }
+        return;
+      }
+
+      if (msg.type === 'kist-preview:edit-link' && msg.target && typeof msg.target === 'object') {
+        setEditingLink(msg.target as PreviewLinkTarget);
+        return;
+      }
+
+      if (msg.type === 'kist-preview:edit-target' && msg.target && typeof msg.target === 'object') {
+        const t = msg.target as {
+          tab?: 'profile' | 'pages' | 'content' | 'appearance';
+          pageSlug?: string;
+          blockIndex?: number;
+          collectionId?: CollectionBlueprintId;
+          entrySlug?: string;
+        };
+        if (t.tab) {
+          handleJumpToTarget({
+            tab: t.tab,
+            pageSlug: t.pageSlug,
+            blockIndex: t.blockIndex,
+            collectionId: t.collectionId,
+            entrySlug: t.entrySlug,
+          });
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [detail?.site.enabledLocales, handleJumpToTarget]);
+
+  const handleSaveTheme = useCallback(
+    async (overrideDraft?: SiteThemeConfig) => {
+      if (!selectedSiteId) return;
+      const targetDraft = overrideDraft ?? draft;
+      if (!targetDraft) return;
+      setSaving(true);
+      setSaveStatus(null);
+      setSaveError(null);
+      try {
+        const res = await saveSiteTheme(selectedSiteId, targetDraft);
+        setDraft(res.themeConfig);
+        setSaveStatus('Appearance saved and published.');
+        setPreviewNonce((n) => n + 1);
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Failed to save appearance');
+        throw err;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [selectedSiteId, draft],
+  );
 
   function handleDomainsChanged(nextDomains: CustomDomainDto[]) {
     setDomains(nextDomains);
@@ -469,8 +549,9 @@ export function App() {
                 locale={locale}
                 defaultLocale={detail.site.defaultLocale || 'en-GB'}
                 initialSelectSlug={initialPageSlug}
+                focusBlockIndex={focusBlockIndex}
                 onSelectPreviewPath={setPreviewPath}
-                onHomePagePresenceChanged={setHasHomePage}
+                onHomePagePresenceChanged={() => {}}
                 onContentMutated={handleContentMutated}
               />
             )}
@@ -480,6 +561,8 @@ export function App() {
                 siteId={selectedSiteId}
                 locale={locale}
                 defaultLocale={detail.site.defaultLocale || 'en-GB'}
+                initialCollectionId={initialCollectionId}
+                initialEntrySlug={initialEntrySlug}
                 onSelectPreviewPath={setPreviewPath}
                 onContentMutated={handleContentMutated}
               />
@@ -506,7 +589,7 @@ export function App() {
                   setSaveStatus(null);
                   setSaveError(null);
                 }}
-                onSave={handleSaveTheme}
+                onSave={() => void handleSaveTheme()}
               />
             )}
 
@@ -567,10 +650,25 @@ export function App() {
                     Mobile
                   </button>
                 </div>
+                <button
+                  type="button"
+                  id="preview-edit-toggle"
+                  className={`ks-btn ks-btn-small ${editMode ? 'ks-btn-primary' : 'ks-btn-secondary'}`}
+                  aria-pressed={editMode}
+                  onClick={toggleEditMode}
+                >
+                  {editMode ? 'Done editing' : 'Edit'}
+                </button>
               </div>
             </div>
+            {editMode && (
+              <div className="ks-edit-banner" role="status">
+                Edit mode active — scroll freely, click any link or button to edit it, or click any content to jump straight to its editor.
+              </div>
+            )}
             <div className={`ks-preview-frame-wrap ks-preview-${viewport}`}>
               <iframe
+                ref={iframeRef}
                 title="Live site preview"
                 src={previewUrl}
                 className="ks-preview-iframe"
@@ -578,6 +676,22 @@ export function App() {
             </div>
           </aside>
         </main>
+      )}
+
+      {editingLink && selectedSiteId && draft && (
+        <LinkEditorModal
+          target={editingLink}
+          siteId={selectedSiteId}
+          locale={locale}
+          canManageDesign={canManageDesign}
+          themeDraft={draft}
+          onSaveTheme={async (nextDraft) => {
+            await handleSaveTheme(nextDraft);
+          }}
+          onContentMutated={handleContentMutated}
+          onJumpToTarget={handleJumpToTarget}
+          onClose={() => setEditingLink(null)}
+        />
       )}
     </div>
   );
