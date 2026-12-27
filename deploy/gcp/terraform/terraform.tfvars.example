@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and populate before running `terraform plan` / `terraform apply`.
+# Pass sensitive secrets via environment variables instead of committing them:
+#   export TF_VAR_cloudflare_api_token="..."
+#   export TF_VAR_kist_sites_sso_secret="..."
+#   export TF_VAR_provisioning_api_secret="..."
+
+project_id                = "your-gcp-project-id"
+region                    = "europe-west2"
+service_name              = "kist-sites"
+image                     = "europe-west2-docker.pkg.dev/your-gcp-project-id/kist-sites/kist-sites:latest"
+cloudsql_instance_name    = "kist-cms-pg16"
+platform_control_host     = "sites.kistcms.org.uk"
+platform_subdomain_suffix = "kistsites.org.uk"
+default_kist_base_url     = "https://cms.kistcms.org.uk"
+
+min_instances       = 0
+max_instances       = 4
+deletion_protection = true
+
+# Optional Cloudflare for SaaS custom domains & edge cache purging
+cloudflare_zone_id         = ""
+cloudflare_fallback_origin = "fallback.kistsites.org.uk"

@@ -14,6 +14,7 @@ import {
   type UkRegistrarId,
 } from '../domains/registrars.js';
 import type { ContentClientFactory } from '../kist/blueprinted.js';
+import type { AdminAuthVariables } from '../middleware/auth.js';
 import {
   evictTenantCacheForSite,
   normalizeHost,
@@ -27,7 +28,7 @@ import { parseHexColor, validateBrandColor } from '../themes/contrast.js';
 import { listThemes } from '../themes/registry.js';
 import { getThemeTokenPreset, resolveThemeTokens } from '../themes/tokens.js';
 
-type AppVariables = HostVariables & PreviewVariables & SecurityVariables;
+type AppVariables = HostVariables & PreviewVariables & SecurityVariables & AdminAuthVariables;
 
 export interface AdminRoutesDeps {
   controlHost: string;
@@ -263,9 +264,14 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
 
   // 1. GET /_admin/api/sites
   router.get('/_admin/api/sites', async (c) => {
+    const adminSession = c.get('adminSession');
     const records = await deps.store.listSites();
+    const visible =
+      adminSession && adminSession.role !== 'super_admin'
+        ? records.filter((r) => r.site.id === adminSession.siteId)
+        : records;
     return c.json({
-      sites: records.map(serializeSite),
+      sites: visible.map(serializeSite),
     });
   });
 

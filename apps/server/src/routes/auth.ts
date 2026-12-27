@@ -1,0 +1,281 @@
+import { Hono, type MiddlewareHandler } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
+import { z } from 'zod';
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+  verifyKistSitesHandoffToken,
+} from '../crypto/secrets.js';
+import type { AuthStore, SiteStore } from '../db/index.js';
+import { ADMIN_SESSION_COOKIE_NAME } from '../middleware/auth.js';
+import type { HostVariables } from '../middleware/host.js';
+
+const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+const MAGIC_LINK_TTL_SECONDS = 15 * 60; // 15 minutes
+
+export interface MagicLinkEmailPayload {
+  to: string;
+  spaceSlug: string;
+  verifyUrl: string;
+  expiresAt: Date;
+}
+
+export interface EmailSender {
+  sendMagicLink(payload: MagicLinkEmailPayload): Promise<void>;
+}
+
+export function createConsoleEmailSender(): EmailSender {
+  return {
+    async sendMagicLink(payload: MagicLinkEmailPayload): Promise<void> {
+      console.info(
+        `[kist-sites] magic link requested for ${payload.to} (space=${payload.spaceSlug}, expires=${payload.expiresAt.toISOString()}): ${payload.verifyUrl}`,
+      );
+    },
+  };
+}
+
+export interface AuthRoutesDeps {
+  controlHost: string;
+  isProduction: boolean;
+  ssoSecret?: string;
+  siteStore: SiteStore;
+  authStore: AuthStore;
+  emailSender?: EmailSender;
+  nowMs?: () => number;
+}
+
+const MagicLinkRequestSchema = z.object({
+  email: z.string().trim().email(),
+  spaceSlug: z.string().trim().min(1).max(120),
+});
+
+export function createAuthRoutes(deps: AuthRoutesDeps) {
+  const router = new Hono<{ Variables: HostVariables }>();
+  const emailSender = deps.emailSender ?? createConsoleEmailSender();
+  const nowMs = deps.nowMs ?? (() => Date.now());
+
+  const controlPlaneOnly: MiddlewareHandler<{ Variables: HostVariables }> = async (c, next) => {
+    if (!c.get('isControlPlane')) {
+      return c.text('Not found', 404);
+    }
+    await next();
+    c.header('Cache-Control', 'private, no-store');
+  };
+
+  router.use('/auth/*', controlPlaneOnly);
+
+  // GET /auth/handoff?token=...
+  router.get('/auth/handoff', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    if (!deps.ssoSecret) {
+      return c.json({ error: 'SSO handoff is not configured' }, 501);
+    }
+
+    const token = c.req.query('token')?.trim();
+    if (!token) {
+      return c.json({ error: 'Missing handoff token' }, 401);
+    }
+
+    const nowSec = Math.floor(nowMs() / 1000);
+    const payload = verifyKistSitesHandoffToken(token, deps.ssoSecret, nowSec);
+    if (!payload) {
+      return c.json({ error: 'Invalid or expired handoff token' }, 401);
+    }
+
+    if (payload.role !== 'admin' && payload.role !== 'super_admin') {
+      return c.json({ error: 'Forbidden: insufficient role' }, 403);
+    }
+
+    const jtiFresh = await deps.authStore.consumeHandoffJti(
+      payload.jti,
+      new Date(payload.exp * 1000),
+    );
+    if (!jtiFresh) {
+      return c.json({ error: 'Handoff token has already been used' }, 401);
+    }
+
+    const record = await deps.siteStore.findBySpaceSlug(payload.spaceSlug);
+    if (!record) {
+      return c.json({ error: 'Site not found' }, 404);
+    }
+
+    const rawSessionToken = generateOpaqueToken();
+    const expiresAt = new Date(nowMs() + ADMIN_SESSION_TTL_SECONDS * 1000);
+    await deps.authStore.createAdminSession({
+      tokenHash: hashOpaqueToken(rawSessionToken),
+      siteId: record.site.id,
+      userId: payload.userId,
+      email: payload.email,
+      role: payload.role,
+      expiresAt,
+    });
+
+    setCookie(c, ADMIN_SESSION_COOKIE_NAME, rawSessionToken, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: deps.isProduction,
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
+    });
+
+    return c.redirect('/_admin', 302);
+  });
+
+  // GET /auth/me
+  router.get('/auth/me', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    const rawToken = getCookie(c, ADMIN_SESSION_COOKIE_NAME);
+    if (!rawToken) {
+      return c.json({ authenticated: false, error: 'Unauthorized' }, 401);
+    }
+
+    const session = await deps.authStore.findAdminSessionByTokenHash(hashOpaqueToken(rawToken));
+    if (!session) {
+      return c.json({ authenticated: false, error: 'Unauthorized' }, 401);
+    }
+
+    const record = await deps.siteStore.findById(session.siteId);
+    return c.json({
+      authenticated: true,
+      session: {
+        userId: session.userId,
+        email: session.email,
+        role: session.role,
+        siteId: session.siteId,
+        spaceSlug: record?.site.kistSpaceSlug ?? '',
+      },
+    });
+  });
+
+  // POST /auth/logout
+  router.post('/auth/logout', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    const rawToken = getCookie(c, ADMIN_SESSION_COOKIE_NAME);
+    if (rawToken) {
+      await deps.authStore.deleteAdminSessionByTokenHash(hashOpaqueToken(rawToken));
+    }
+
+    setCookie(c, ADMIN_SESSION_COOKIE_NAME, '', {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: deps.isProduction,
+      maxAge: 0,
+    });
+
+    return c.json({ ok: true });
+  });
+
+  // POST /auth/magic-link/request
+  router.post('/auth/magic-link/request', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+
+    const parsed = MagicLinkRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'Invalid magic link request',
+          details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+        },
+        400,
+      );
+    }
+
+    const { email, spaceSlug } = parsed.data;
+    const record = await deps.siteStore.findBySpaceSlug(spaceSlug);
+    if (record) {
+      const rawToken = generateOpaqueToken();
+      const expiresAt = new Date(nowMs() + MAGIC_LINK_TTL_SECONDS * 1000);
+      await deps.authStore.createMagicLinkToken({
+        tokenHash: hashOpaqueToken(rawToken),
+        siteId: record.site.id,
+        email,
+        expiresAt,
+      });
+
+      const reqUrl = new URL(c.req.url);
+      let proto: 'http' | 'https';
+      if (deps.isProduction) {
+        proto = 'https';
+      } else {
+        const forwardedProto = c.req
+          .header('x-forwarded-proto')
+          ?.split(',')[0]
+          ?.trim()
+          .toLowerCase();
+        if (forwardedProto === 'http' || forwardedProto === 'https') {
+          proto = forwardedProto;
+        } else {
+          proto = reqUrl.protocol === 'https:' ? 'https' : 'http';
+        }
+      }
+      const host = c.get('resolvedHost') || deps.controlHost;
+      const origin = `${proto}://${host}`;
+      const verifyUrl = `${origin}/auth/magic-link/verify?token=${encodeURIComponent(rawToken)}`;
+
+      await emailSender.sendMagicLink({
+        to: email,
+        spaceSlug,
+        verifyUrl,
+        expiresAt,
+      });
+    }
+
+    // Always return 200 to prevent space/email enumeration
+    return c.json({ ok: true });
+  });
+
+  // GET /auth/magic-link/verify?token=...
+  router.get('/auth/magic-link/verify', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+
+    const token = c.req.query('token')?.trim();
+    if (!token) {
+      return c.json({ error: 'Missing magic link token' }, 401);
+    }
+
+    const now = new Date(nowMs());
+    const consumed = await deps.authStore.consumeMagicLinkToken(hashOpaqueToken(token), now);
+    if (!consumed) {
+      return c.json({ error: 'Invalid, expired, or already used magic link' }, 401);
+    }
+
+    const record = await deps.siteStore.findById(consumed.siteId);
+    if (!record) {
+      return c.json({ error: 'Site not found' }, 404);
+    }
+
+    const rawSessionToken = generateOpaqueToken();
+    const expiresAt = new Date(nowMs() + ADMIN_SESSION_TTL_SECONDS * 1000);
+    await deps.authStore.createAdminSession({
+      tokenHash: hashOpaqueToken(rawSessionToken),
+      siteId: consumed.siteId,
+      userId: `magic:${consumed.email}`,
+      email: consumed.email,
+      role: 'admin',
+      expiresAt,
+    });
+
+    setCookie(c, ADMIN_SESSION_COOKIE_NAME, rawSessionToken, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: deps.isProduction,
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
+    });
+
+    return c.redirect('/_admin', 302);
+  });
+
+  return router;
+}

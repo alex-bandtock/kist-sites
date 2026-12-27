@@ -6,3 +6,10 @@ dist
 coverage
 *.log
 deploy
+.agents
+docs
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md
+docker-compose.dev.yml
+README.md

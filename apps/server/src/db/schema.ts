@@ -126,5 +126,59 @@ export const webhookDeliveries = pgTable(
   ],
 );
 
+export const adminSessions = pgTable(
+  'admin_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tokenHash: text('token_hash').notNull(),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    email: text('email').notNull(),
+    role: text('role').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('admin_sessions_token_hash_uidx').on(table.tokenHash),
+    index('admin_sessions_site_id_idx').on(table.siteId),
+    index('admin_sessions_expires_at_idx').on(table.expiresAt),
+  ],
+);
+
+export const magicLinkTokens = pgTable(
+  'magic_link_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tokenHash: text('token_hash').notNull(),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('magic_link_tokens_token_hash_uidx').on(table.tokenHash),
+    index('magic_link_tokens_site_id_idx').on(table.siteId),
+    index('magic_link_tokens_expires_at_idx').on(table.expiresAt),
+  ],
+);
+
+export const usedHandoffJtis = pgTable(
+  'used_handoff_jtis',
+  {
+    jti: text('jti').primaryKey(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('used_handoff_jtis_expires_at_idx').on(table.expiresAt)],
+);
+
 export type SiteRow = typeof sites.$inferSelect;
 export type CustomDomainRow = typeof customDomains.$inferSelect;
+export type AdminSessionRow = typeof adminSessions.$inferSelect;
+export type MagicLinkTokenRow = typeof magicLinkTokens.$inferSelect;
+export type UsedHandoffJtiRow = typeof usedHandoffJtis.$inferSelect;

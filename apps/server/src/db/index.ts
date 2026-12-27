@@ -1,11 +1,18 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema.js';
-import type { CustomDomainRow, SiteRow, SiteThemeConfig } from './schema.js';
+import type {
+  AdminSessionRow,
+  CustomDomainRow,
+  MagicLinkTokenRow,
+  SiteRow,
+  SiteThemeConfig,
+} from './schema.js';
 
 const MIGRATION_ADVISORY_LOCK_ID = 842019382;
 
@@ -60,7 +67,32 @@ export interface UpdateCustomDomainInput {
   dnsVerifiedAt?: Date | null;
 }
 
-export interface SiteStore {
+export interface CreateAdminSessionInput {
+  tokenHash: string;
+  siteId: string;
+  userId: string;
+  email: string;
+  role: 'admin' | 'super_admin';
+  expiresAt: Date;
+}
+
+export interface CreateMagicLinkTokenInput {
+  tokenHash: string;
+  siteId: string;
+  email: string;
+  expiresAt: Date;
+}
+
+export interface AuthStore {
+  createAdminSession(input: CreateAdminSessionInput): Promise<AdminSessionRow>;
+  findAdminSessionByTokenHash(tokenHash: string): Promise<AdminSessionRow | null>;
+  deleteAdminSessionByTokenHash(tokenHash: string): Promise<void>;
+  createMagicLinkToken(input: CreateMagicLinkTokenInput): Promise<MagicLinkTokenRow>;
+  consumeMagicLinkToken(tokenHash: string, now?: Date): Promise<MagicLinkTokenRow | null>;
+  consumeHandoffJti(jti: string, expiresAt: Date): Promise<boolean>;
+}
+
+export interface SiteStore extends Partial<AuthStore> {
   ping(): Promise<boolean>;
   findById(siteId: string): Promise<ResolvedSiteRecord | null>;
   findBySubdomain(subdomain: string): Promise<ResolvedSiteRecord | null>;
@@ -87,6 +119,91 @@ export interface SiteStore {
     event: string;
     purgedUrls: string[];
   }): Promise<'recorded' | 'duplicate'>;
+}
+
+export function isAuthStore(candidate: Partial<AuthStore> | undefined): candidate is AuthStore {
+  return Boolean(
+    candidate &&
+      typeof candidate.createAdminSession === 'function' &&
+      typeof candidate.findAdminSessionByTokenHash === 'function' &&
+      typeof candidate.deleteAdminSessionByTokenHash === 'function' &&
+      typeof candidate.createMagicLinkToken === 'function' &&
+      typeof candidate.consumeMagicLinkToken === 'function' &&
+      typeof candidate.consumeHandoffJti === 'function',
+  );
+}
+
+export function createInMemoryAuthStore(nowMs: () => number = () => Date.now()): AuthStore {
+  const sessions = new Map<string, AdminSessionRow>();
+  const magicLinks = new Map<string, MagicLinkTokenRow>();
+  const usedJtis = new Map<string, Date>();
+
+  return {
+    async createAdminSession(input: CreateAdminSessionInput): Promise<AdminSessionRow> {
+      const row: AdminSessionRow = {
+        id: crypto.randomUUID(),
+        tokenHash: input.tokenHash,
+        siteId: input.siteId,
+        userId: input.userId,
+        email: input.email,
+        role: input.role,
+        expiresAt: input.expiresAt,
+        createdAt: new Date(nowMs()),
+      };
+      sessions.set(input.tokenHash, row);
+      return row;
+    },
+
+    async findAdminSessionByTokenHash(tokenHash: string): Promise<AdminSessionRow | null> {
+      const row = sessions.get(tokenHash);
+      if (!row) return null;
+      if (row.expiresAt.getTime() <= nowMs()) {
+        sessions.delete(tokenHash);
+        return null;
+      }
+      return row;
+    },
+
+    async deleteAdminSessionByTokenHash(tokenHash: string): Promise<void> {
+      sessions.delete(tokenHash);
+    },
+
+    async createMagicLinkToken(input: CreateMagicLinkTokenInput): Promise<MagicLinkTokenRow> {
+      const row: MagicLinkTokenRow = {
+        id: crypto.randomUUID(),
+        tokenHash: input.tokenHash,
+        siteId: input.siteId,
+        email: input.email,
+        expiresAt: input.expiresAt,
+        usedAt: null,
+        createdAt: new Date(),
+      };
+      magicLinks.set(input.tokenHash, row);
+      return row;
+    },
+
+    async consumeMagicLinkToken(
+      tokenHash: string,
+      now = new Date(),
+    ): Promise<MagicLinkTokenRow | null> {
+      const row = magicLinks.get(tokenHash);
+      if (!row) return null;
+      if (row.usedAt !== null || row.expiresAt.getTime() <= now.getTime()) {
+        return null;
+      }
+      const consumed: MagicLinkTokenRow = { ...row, usedAt: now };
+      magicLinks.set(tokenHash, consumed);
+      return consumed;
+    },
+
+    async consumeHandoffJti(jti: string, expiresAt: Date): Promise<boolean> {
+      if (usedJtis.has(jti)) {
+        return false;
+      }
+      usedJtis.set(jti, expiresAt);
+      return true;
+    },
+  };
 }
 
 export function computeCanonicalHost(
@@ -446,6 +563,91 @@ export function createPostgresSiteStore(params: {
         .onConflictDoNothing({ target: schema.webhookDeliveries.deliveryId })
         .returning({ id: schema.webhookDeliveries.id });
       return inserted.length > 0 ? 'recorded' : 'duplicate';
+    },
+
+    async createAdminSession(input: CreateAdminSessionInput): Promise<AdminSessionRow> {
+      const [created] = await db
+        .insert(schema.adminSessions)
+        .values({
+          tokenHash: input.tokenHash,
+          siteId: input.siteId,
+          userId: input.userId,
+          email: input.email,
+          role: input.role,
+          expiresAt: input.expiresAt,
+        })
+        .returning();
+      if (!created) {
+        throw new Error('Failed to create admin session');
+      }
+      return created;
+    },
+
+    async findAdminSessionByTokenHash(tokenHash: string): Promise<AdminSessionRow | null> {
+      const now = new Date();
+      const [row] = await db
+        .select()
+        .from(schema.adminSessions)
+        .where(
+          and(
+            eq(schema.adminSessions.tokenHash, tokenHash),
+            gt(schema.adminSessions.expiresAt, now),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
+    async deleteAdminSessionByTokenHash(tokenHash: string): Promise<void> {
+      await db
+        .delete(schema.adminSessions)
+        .where(eq(schema.adminSessions.tokenHash, tokenHash));
+    },
+
+    async createMagicLinkToken(input: CreateMagicLinkTokenInput): Promise<MagicLinkTokenRow> {
+      const [created] = await db
+        .insert(schema.magicLinkTokens)
+        .values({
+          tokenHash: input.tokenHash,
+          siteId: input.siteId,
+          email: input.email,
+          expiresAt: input.expiresAt,
+        })
+        .returning();
+      if (!created) {
+        throw new Error('Failed to create magic link token');
+      }
+      return created;
+    },
+
+    async consumeMagicLinkToken(
+      tokenHash: string,
+      now = new Date(),
+    ): Promise<MagicLinkTokenRow | null> {
+      const [consumed] = await db
+        .update(schema.magicLinkTokens)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(schema.magicLinkTokens.tokenHash, tokenHash),
+            isNull(schema.magicLinkTokens.usedAt),
+            gt(schema.magicLinkTokens.expiresAt, now),
+          ),
+        )
+        .returning();
+      return consumed ?? null;
+    },
+
+    async consumeHandoffJti(jti: string, expiresAt: Date): Promise<boolean> {
+      const inserted = await db
+        .insert(schema.usedHandoffJtis)
+        .values({
+          jti,
+          expiresAt,
+        })
+        .onConflictDoNothing({ target: schema.usedHandoffJtis.jti })
+        .returning({ jti: schema.usedHandoffJtis.jti });
+      return inserted.length > 0;
     },
   };
 

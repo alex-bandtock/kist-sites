@@ -175,3 +175,124 @@ export function verifyKistWebhookSignature(params: {
 
   return { ok: true };
 }
+
+export interface KistSitesHandoffPayload {
+  userId: string;
+  email: string;
+  spaceId: string;
+  spaceSlug: string;
+  role: string;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+/**
+ * Signs a Kist CMS -> Kist Sites SSO handoff token.
+ * Matches `cairn-cms/apps/api/src/auth/sites-handoff.ts` byte-for-byte:
+ * `base64url(JSON(payload)).base64url(HMAC-SHA256(secretUtf8, encodedPayload))`
+ */
+export function signKistSitesHandoffToken(
+  payload: KistSitesHandoffPayload,
+  secret: string,
+): string {
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', secret)
+    .update(encodedPayload, 'utf8')
+    .digest('base64url');
+  return `${encodedPayload}.${signature}`;
+}
+
+/**
+ * Verifies a Kist CMS -> Kist Sites SSO handoff token using raw UTF-8 HMAC-SHA256
+ * and constant-time signature comparison.
+ * Intentionally accepts any non-empty `role` string so the route handler can
+ * distinguish invalid/expired tokens (401) from disallowed roles (403).
+ */
+export function verifyKistSitesHandoffToken(
+  token: string,
+  secret: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): KistSitesHandoffPayload | null {
+  if (!token || !secret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, providedSignature] = parts;
+  if (!encodedPayload || !providedSignature) return null;
+
+  const expectedSignature = crypto
+    .createHmac('sha256', secret)
+    .update(encodedPayload, 'utf8')
+    .digest('base64url');
+
+  const providedBuf = Buffer.from(providedSignature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  try {
+    const raw = Buffer.from(encodedPayload, 'base64url').toString('utf8');
+    const parsed = JSON.parse(raw) as Partial<KistSitesHandoffPayload>;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.userId !== 'string' ||
+      parsed.userId.trim().length === 0 ||
+      typeof parsed.email !== 'string' ||
+      parsed.email.trim().length === 0 ||
+      typeof parsed.spaceId !== 'string' ||
+      parsed.spaceId.trim().length === 0 ||
+      typeof parsed.spaceSlug !== 'string' ||
+      parsed.spaceSlug.trim().length === 0 ||
+      typeof parsed.role !== 'string' ||
+      parsed.role.trim().length === 0 ||
+      typeof parsed.jti !== 'string' ||
+      parsed.jti.trim().length === 0 ||
+      typeof parsed.iat !== 'number' ||
+      !Number.isFinite(parsed.iat) ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp)
+    ) {
+      return null;
+    }
+
+    if (parsed.exp <= nowSeconds) {
+      return null;
+    }
+
+    return {
+      userId: parsed.userId,
+      email: parsed.email,
+      spaceId: parsed.spaceId,
+      spaceSlug: parsed.spaceSlug,
+      role: parsed.role,
+      iat: parsed.iat,
+      exp: parsed.exp,
+      jti: parsed.jti,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function hashOpaqueToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+export function generateOpaqueToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+/**
+ * Length-safe constant-time string comparison via SHA-256 digest comparison.
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}

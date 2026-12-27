@@ -4,13 +4,23 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { TtlLruCache } from './cache/lru.js';
 import type { CachePurger } from './cache/purger.js';
 import type { SecretCipher } from './crypto/secrets.js';
-import type { ResolvedSiteRecord, SiteStore } from './db/index.js';
+import {
+  createInMemoryAuthStore,
+  isAuthStore,
+  type AuthStore,
+  type ResolvedSiteRecord,
+  type SiteStore,
+} from './db/index.js';
 import type { DnsResolver } from './domains/dns.js';
 import { createNoopDomainProvider, type DomainProvider } from './domains/provider.js';
 import {
   createKistSiteContentClient,
   type ContentClientFactory,
 } from './kist/blueprinted.js';
+import {
+  createAdminAuthMiddleware,
+  type AdminAuthVariables,
+} from './middleware/auth.js';
 import {
   createHostResolutionMiddleware,
   type HostVariables,
@@ -20,16 +30,29 @@ import {
   type PreviewVariables,
 } from './middleware/preview.js';
 import {
+  createRateLimitMiddleware,
+  type RateLimitConfig,
+} from './middleware/rate-limit.js';
+import {
   createSecurityHeadersMiddleware,
   type SecurityVariables,
 } from './middleware/security.js';
 import { createAdminRoutes } from './routes/admin.js';
+import { createAuthRoutes, type EmailSender } from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createMediaProxyRoutes } from './routes/media.js';
 import { createPreviewRoutes } from './routes/preview.js';
+import { createProvisionRoutes } from './routes/provision.js';
 import { createPublicSiteRoutes } from './routes/public.js';
 import { createSeoRoutes } from './routes/seo.js';
 import { createWebhookRoutes } from './routes/webhooks.js';
+
+export interface AppRateLimitOptions {
+  webhooks?: Partial<Omit<RateLimitConfig, 'bucket'>>;
+  auth?: Partial<Omit<RateLimitConfig, 'bucket'>>;
+  preview?: Partial<Omit<RateLimitConfig, 'bucket'>>;
+  provision?: Partial<Omit<RateLimitConfig, 'bucket'>>;
+}
 
 export interface CreateAppDeps {
   controlHost: string;
@@ -37,6 +60,11 @@ export interface CreateAppDeps {
   previewSigningSecret: string;
   isProduction: boolean;
   store: SiteStore;
+  authStore?: AuthStore;
+  ssoSecret?: string;
+  provisioningSecret?: string;
+  emailSender?: EmailSender;
+  authNowMs?: () => number;
   cipher: SecretCipher;
   purger: CachePurger;
   domainProvider?: DomainProvider;
@@ -46,6 +74,7 @@ export interface CreateAppDeps {
   customiserDistDir?: string;
   createContentClient?: ContentClientFactory;
   fetchImpl?: typeof fetch;
+  rateLimit?: AppRateLimitOptions;
 }
 
 const STATIC_MIME_TYPES: Record<string, string> = {
@@ -203,13 +232,49 @@ function createCustomiserStaticRoutes(customiserDistDir: string) {
 
 export function createApp(deps: CreateAppDeps) {
   const app = new Hono<{
-    Variables: HostVariables & PreviewVariables & SecurityVariables;
+    Variables: HostVariables & PreviewVariables & SecurityVariables & AdminAuthVariables;
   }>();
 
   const tenantCache = new TtlLruCache<string, ResolvedSiteRecord | null>(500, 60_000);
   const createContentClient = deps.createContentClient ?? createKistSiteContentClient;
   const domainProvider = deps.domainProvider ?? createNoopDomainProvider();
   const fallbackOrigin = deps.fallbackOrigin ?? 'fallback.kistsites.org.uk';
+  const authStore: AuthStore =
+    deps.authStore ?? (isAuthStore(deps.store) ? deps.store : createInMemoryAuthStore(deps.authNowMs));
+  const adminAuthMiddleware =
+    deps.adminAuthMiddleware ?? createAdminAuthMiddleware({ authStore, siteStore: deps.store });
+
+  const webhooksRateLimiter = createRateLimitMiddleware({
+    bucket: 'webhooks',
+    capacity: deps.rateLimit?.webhooks?.capacity ?? 60,
+    refillPerSecond: deps.rateLimit?.webhooks?.refillPerSecond ?? 2,
+    nowMs: deps.rateLimit?.webhooks?.nowMs,
+    maxEntries: deps.rateLimit?.webhooks?.maxEntries,
+  });
+
+  const authRateLimiter = createRateLimitMiddleware({
+    bucket: 'auth',
+    capacity: deps.rateLimit?.auth?.capacity ?? 30,
+    refillPerSecond: deps.rateLimit?.auth?.refillPerSecond ?? 0.5,
+    nowMs: deps.rateLimit?.auth?.nowMs,
+    maxEntries: deps.rateLimit?.auth?.maxEntries,
+  });
+
+  const previewRateLimiter = createRateLimitMiddleware({
+    bucket: 'preview',
+    capacity: deps.rateLimit?.preview?.capacity ?? 30,
+    refillPerSecond: deps.rateLimit?.preview?.refillPerSecond ?? 1,
+    nowMs: deps.rateLimit?.preview?.nowMs,
+    maxEntries: deps.rateLimit?.preview?.maxEntries,
+  });
+
+  const provisionRateLimiter = createRateLimitMiddleware({
+    bucket: 'provision',
+    capacity: deps.rateLimit?.provision?.capacity ?? 20,
+    refillPerSecond: deps.rateLimit?.provision?.refillPerSecond ?? 0.5,
+    nowMs: deps.rateLimit?.provision?.nowMs,
+    maxEntries: deps.rateLimit?.provision?.maxEntries,
+  });
 
   // Global security headers (CSP nonce, HSTS, nosniff, Referrer-Policy)
   app.use('*', createSecurityHeadersMiddleware());
@@ -218,6 +283,7 @@ export function createApp(deps: CreateAppDeps) {
   app.route('/', createHealthRoutes({ store: deps.store }));
 
   // Webhook ingress runs on platform control host (or directly via Cloud Run URL)
+  app.use('/_webhooks/kist', webhooksRateLimiter);
   app.route(
     '/',
     createWebhookRoutes({
@@ -254,6 +320,35 @@ export function createApp(deps: CreateAppDeps) {
     return next();
   });
 
+  // Control-plane Auth (SSO Handoff, Session Introspection/Logout, Magic Link)
+  app.use('/auth/*', authRateLimiter);
+  app.route(
+    '/',
+    createAuthRoutes({
+      controlHost: deps.controlHost,
+      isProduction: deps.isProduction,
+      ssoSecret: deps.ssoSecret,
+      siteStore: deps.store,
+      authStore,
+      emailSender: deps.emailSender,
+      nowMs: deps.authNowMs,
+    }),
+  );
+
+  // Control-plane Self-Serve Charity Provisioning & Offboarding API
+  app.use('/api/v1/provision/*', provisionRateLimiter);
+  app.route(
+    '/',
+    createProvisionRoutes({
+      subdomainSuffix: deps.subdomainSuffix,
+      provisioningSecret: deps.provisioningSecret,
+      siteStore: deps.store,
+      cipher: deps.cipher,
+      tenantCache,
+      domainProvider,
+    }),
+  );
+
   // Control-plane Admin REST API & Same-Origin Live Preview (before static SPA & public routes)
   app.route(
     '/',
@@ -269,7 +364,7 @@ export function createApp(deps: CreateAppDeps) {
       createContentClient,
       dnsResolver: deps.dnsResolver,
       fetchImpl: deps.fetchImpl,
-      authMiddleware: deps.adminAuthMiddleware,
+      authMiddleware: adminAuthMiddleware,
     }),
   );
 
@@ -278,6 +373,7 @@ export function createApp(deps: CreateAppDeps) {
     app.route('/', createCustomiserStaticRoutes(deps.customiserDistDir));
   }
 
+  app.use('/_preview/enter', previewRateLimiter);
   app.route(
     '/',
     createPreviewRoutes({

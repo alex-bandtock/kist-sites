@@ -328,7 +328,7 @@ describe('Admin REST API, Same-Origin Live Preview & Static SPA Serving', () => 
       domainProvider,
       fallbackOrigin: FALLBACK_ORIGIN,
       dnsResolver: opts?.dnsResolver,
-      adminAuthMiddleware: opts?.adminAuthMiddleware,
+      adminAuthMiddleware: opts?.adminAuthMiddleware ?? (async (_c, next) => next()),
       customiserDistDir: distDir,
       createContentClient: makeFakeContentClient(),
       fetchImpl: opts?.fetchImpl,

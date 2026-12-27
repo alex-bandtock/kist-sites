@@ -6,7 +6,7 @@ import { createApp } from './app.js';
 import { createCloudflareUrlPurger, createNoopPurger } from './cache/purger.js';
 import { loadEnv } from './config/env.js';
 import { createSecretCipher } from './crypto/secrets.js';
-import { createPostgresSiteStore, runMigrations } from './db/index.js';
+import { createPostgresSiteStore, isAuthStore, runMigrations } from './db/index.js';
 import {
   createCloudflareDomainProvider,
   createNoopDomainProvider,
@@ -53,8 +53,11 @@ async function main() {
     controlHost: env.PLATFORM_CONTROL_HOST,
     subdomainSuffix: env.PLATFORM_SUBDOMAIN_SUFFIX,
     previewSigningSecret: env.PREVIEW_SIGNING_SECRET,
+    ssoSecret: env.KIST_SITES_SSO_SECRET,
+    provisioningSecret: env.PROVISIONING_API_SECRET,
     isProduction: env.NODE_ENV === 'production',
     store,
+    authStore: isAuthStore(store) ? store : undefined,
     cipher,
     purger,
     domainProvider,
