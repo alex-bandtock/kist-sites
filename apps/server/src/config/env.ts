@@ -27,6 +27,8 @@ const envSchema = z.object({
   CLOUDFLARE_ZONE_ID: z.string().trim().optional().default(''),
   CLOUDFLARE_API_TOKEN: z.string().trim().optional().default(''),
   CLOUDFLARE_FALLBACK_ORIGIN: z.string().trim().min(1).default('fallback.kistsites.org.uk'),
+
+  CUSTOMISER_DIST_DIR: z.string().trim().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

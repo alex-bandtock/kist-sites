@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createCloudflareUrlPurger, createNoopPurger } from './cache/purger.js';
@@ -8,6 +11,8 @@ import {
   createCloudflareDomainProvider,
   createNoopDomainProvider,
 } from './domains/provider.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
   const env = loadEnv();
@@ -39,6 +44,11 @@ async function main() {
         })
       : createNoopDomainProvider();
 
+  const defaultCustomiserDist = path.resolve(__dirname, '../../customiser/dist');
+  const customiserDistDir =
+    env.CUSTOMISER_DIST_DIR ??
+    (fs.existsSync(defaultCustomiserDist) ? defaultCustomiserDist : undefined);
+
   const app = createApp({
     controlHost: env.PLATFORM_CONTROL_HOST,
     subdomainSuffix: env.PLATFORM_SUBDOMAIN_SUFFIX,
@@ -49,6 +59,7 @@ async function main() {
     purger,
     domainProvider,
     fallbackOrigin: env.CLOUDFLARE_FALLBACK_ORIGIN,
+    customiserDistDir,
   });
 
   const server = serve(

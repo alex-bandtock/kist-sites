@@ -85,22 +85,25 @@ export function validateBrandColor(
     };
   }
 
-  const ratioOnSurface = Number(contrastRatio(primaryHex, surfaceHex).toFixed(2));
+  const rawRatioOnSurface = contrastRatio(primaryHex, surfaceHex);
   const inkColor = pickAccessibleInk(primaryHex);
-  const ratioWithInk = Number(contrastRatio(primaryHex, inkColor).toFixed(2));
+  const rawRatioWithInk = contrastRatio(primaryHex, inkColor);
 
-  if (ratioOnSurface < 4.5) {
+  const ratioOnSurface = Math.floor(rawRatioOnSurface * 100) / 100;
+  const ratioWithInk = Math.floor(rawRatioWithInk * 100) / 100;
+
+  if (rawRatioOnSurface < 4.5) {
     return {
       valid: false,
       level: 'FAIL',
       ratioOnSurface,
       inkColor,
       ratioWithInk,
-      message: `Contrast ratio ${ratioOnSurface}:1 on page background is below WCAG 2.1 AA minimum (4.5:1). Choose a darker shade.`,
+      message: `Contrast ratio ${ratioOnSurface.toFixed(2)}:1 on page background is below WCAG 2.1 AA minimum (4.5:1). Choose a darker shade.`,
     };
   }
 
-  const level = ratioOnSurface >= 7.0 ? 'AAA' : 'AA';
+  const level = rawRatioOnSurface >= 7.0 ? 'AAA' : 'AA';
   return {
     valid: true,
     level,
