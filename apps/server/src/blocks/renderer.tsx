@@ -114,33 +114,40 @@ export function PageBlocksRenderer(props: {
               section.ctaLabel && section.ctaUrl && isSafeBlockUrl(section.ctaUrl)
                 ? resolveBlockHref(section.ctaUrl, locale, defaultLocale)
                 : null;
+            const hasImage = Boolean(
+              section.imageAssetId &&
+                SAFE_ASSET_ID_RE.test(section.imageAssetId) &&
+                section.imageAlt,
+            );
             return (
               <section key={idx} class="ks-block ks-block-hero" aria-labelledby={headingId}>
-                <h2 id={headingId}>{section.heading}</h2>
-                {section.intro ? <p class="ks-hero-lead">{section.intro}</p> : null}
-                {safeCta ? (
-                  <div class="ks-hero-actions">
-                    <a
-                      class="ks-btn"
-                      href={safeCta.href}
-                      target={safeCta.isExternal ? '_blank' : undefined}
-                      rel={safeCta.isExternal ? 'noopener noreferrer' : undefined}
-                    >
-                      {section.ctaLabel}
-                    </a>
+                <div class={hasImage ? 'ks-hero-grid' : undefined}>
+                  <div class="ks-hero-copy">
+                    <h2 id={headingId}>{section.heading}</h2>
+                    {section.intro ? <p class="ks-hero-lead">{section.intro}</p> : null}
+                    {safeCta ? (
+                      <div class="ks-hero-actions">
+                        <a
+                          class="ks-btn"
+                          href={safeCta.href}
+                          target={safeCta.isExternal ? '_blank' : undefined}
+                          rel={safeCta.isExternal ? 'noopener noreferrer' : undefined}
+                        >
+                          {section.ctaLabel}
+                        </a>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-                {section.imageAssetId &&
-                SAFE_ASSET_ID_RE.test(section.imageAssetId) &&
-                section.imageAlt ? (
-                  <div class="ks-block-hero-media">
-                    <img
-                      src={`/_media/${encodeURIComponent(section.imageAssetId)}?w=1200&fmt=webp`}
-                      alt={section.imageAlt}
-                      loading="lazy"
-                    />
-                  </div>
-                ) : null}
+                  {hasImage ? (
+                    <div class="ks-block-hero-media ks-hero-media">
+                      <img
+                        src={`/_media/${encodeURIComponent(section.imageAssetId!)}?w=1200&fmt=webp`}
+                        alt={section.imageAlt}
+                        loading="lazy"
+                      />
+                    </div>
+                  ) : null}
+                </div>
               </section>
             );
           }

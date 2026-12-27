@@ -64,39 +64,168 @@ export function HomePage(props: {
   const link = (p: string) => localizedPath(p, locale, defaultLocale);
   const safeDonateUrl =
     org?.donateUrl && isSafeBlockUrl(org.donateUrl) ? org.donateUrl.trim() : null;
+  const orgPhone = formatPhone(org?.phone);
+  const heroAsset = services[0]?.fields.image ?? news[0]?.fields.featuredImage ?? null;
+  const heroImgUrl = buildProxiedMediaUrl(heroAsset, { width: 960, format: 'webp' });
 
   return (
     <>
       <section class="ks-hero" aria-labelledby="hero-heading">
-        <h1 id="hero-heading">{org?.name || 'Welcome'}</h1>
-        {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
-        <div class="ks-hero-actions">
-          <a class="ks-btn" href={link('/services')}>
-            Explore our services
-          </a>
-          {safeDonateUrl ? (
-            <a
-              class="ks-btn ks-btn-accent"
-              href={safeDonateUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Support our work
-            </a>
-          ) : (
-            <a class="ks-btn ks-btn-outline" href={link('/contact')}>
-              Get in touch
-            </a>
-          )}
+        <div class={heroImgUrl ? 'ks-hero-grid' : undefined}>
+          <div class="ks-hero-copy">
+            <h1 id="hero-heading">{org?.name || 'Welcome'}</h1>
+            {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
+            <div class="ks-hero-actions">
+              <a class="ks-btn" href={link('/services')}>
+                Explore our services
+              </a>
+              {orgPhone ? (
+                <a class="ks-btn ks-btn-outline" href={`tel:${orgPhone.tel}`}>
+                  Call {orgPhone.display}
+                </a>
+              ) : safeDonateUrl ? (
+                <a
+                  class="ks-btn ks-btn-accent"
+                  href={safeDonateUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Support our work
+                </a>
+              ) : (
+                <a class="ks-btn ks-btn-outline" href={link('/contact')}>
+                  Get in touch
+                </a>
+              )}
+            </div>
+          </div>
+          {heroImgUrl ? (
+            <div class="ks-hero-media">
+              <img
+                src={heroImgUrl}
+                alt={heroAsset?.altText || `${org?.name || 'Charity'} community session`}
+              />
+            </div>
+          ) : null}
         </div>
       </section>
 
+      {services.length > 0 ? (
+        <section aria-labelledby="services-heading">
+          <div class="ks-section-head">
+            <h2 id="services-heading">Support &amp; Services</h2>
+            <a class="ks-section-more" href={link('/services')}>
+              View all services →
+            </a>
+          </div>
+          <div class="ks-grid">
+            {services.slice(0, 3).map((item) => {
+              const imgUrl = buildProxiedMediaUrl(item.fields.image, { width: 640, format: 'webp' });
+              return (
+                <article key={item.sys.id} class="ks-card">
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={item.fields.image?.altText || item.fields.title}
+                      loading="lazy"
+                    />
+                  ) : null}
+                  {item.fields.serviceType ? (
+                    <span class="ks-badge">{item.fields.serviceType}</span>
+                  ) : null}
+                  <h3>
+                    <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
+                  </h3>
+                  {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                  {item.fields.openingHours ? (
+                    <p class="ks-meta">Hours: {item.fields.openingHours}</p>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {news.length > 0 ? (
+        <section aria-labelledby="news-heading">
+          <div class="ks-section-head">
+            <h2 id="news-heading">Latest News &amp; Stories</h2>
+            <a class="ks-section-more" href={link('/news')}>
+              Read all stories →
+            </a>
+          </div>
+          <div class="ks-grid">
+            {news.slice(0, 3).map((item) => {
+              const imgUrl = buildProxiedMediaUrl(item.fields.featuredImage, { width: 640, format: 'webp' });
+              return (
+                <article key={item.sys.id} class="ks-card">
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={item.fields.featuredImage?.altText || item.fields.title}
+                      loading="lazy"
+                    />
+                  ) : null}
+                  <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
+                  <h3>
+                    <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
+                  </h3>
+                  {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {events.length > 0 ? (
+        <section aria-labelledby="events-heading">
+          <div class="ks-section-head">
+            <h2 id="events-heading">Upcoming Sessions &amp; Events</h2>
+            <a class="ks-section-more" href={link('/events')}>
+              View all events →
+            </a>
+          </div>
+          <div class="ks-grid">
+            {events.slice(0, 3).map((item) => {
+              const imgUrl = buildProxiedMediaUrl(item.fields.heroImage, { width: 640, format: 'webp' });
+              return (
+                <article key={item.sys.id} class="ks-card">
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={item.fields.heroImage?.altText || item.fields.title}
+                      loading="lazy"
+                    />
+                  ) : null}
+                  <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
+                  <h3>
+                    <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
+                  </h3>
+                  {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                  {item.fields.venueName ? (
+                    <p class="ks-meta">{item.fields.venueName}</p>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {appeals.length > 0 ? (
         <section aria-labelledby="appeals-heading">
-          <h2 id="appeals-heading">Current Fundraising Appeals</h2>
+          <div class="ks-section-head">
+            <h2 id="appeals-heading">Support Our Work</h2>
+            <a class="ks-section-more" href={link('/appeals')}>
+              View all appeals →
+            </a>
+          </div>
           <div class="ks-grid">
             {appeals.slice(0, 3).map((item) => {
               const f = item.fields;
+              const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 640, format: 'webp' });
               const pct =
                 typeof f.targetAmountGbp === 'number' &&
                 Number.isFinite(f.targetAmountGbp) &&
@@ -110,6 +239,13 @@ export function HomePage(props: {
                   : null;
               return (
                 <article key={item.sys.id} class="ks-card">
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={f.heroImage?.altText || f.title}
+                      loading="lazy"
+                    />
+                  ) : null}
                   {f.isUrgent ? <span class="ks-badge ks-badge-urgent">Urgent appeal</span> : null}
                   <h3>
                     <a href={link(`/appeals/${f.slug}`)}>{f.title}</a>
@@ -134,65 +270,6 @@ export function HomePage(props: {
                 </article>
               );
             })}
-          </div>
-        </section>
-      ) : null}
-
-      {services.length > 0 ? (
-        <section aria-labelledby="services-heading">
-          <h2 id="services-heading">Support &amp; Services</h2>
-          <div class="ks-grid">
-            {services.slice(0, 3).map((item) => (
-              <article key={item.sys.id} class="ks-card">
-                {item.fields.serviceType ? (
-                  <span class="ks-badge">{item.fields.serviceType}</span>
-                ) : null}
-                <h3>
-                  <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
-                </h3>
-                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
-                {item.fields.openingHours ? (
-                  <p class="ks-meta">Hours: {item.fields.openingHours}</p>
-                ) : null}
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {events.length > 0 ? (
-        <section aria-labelledby="events-heading">
-          <h2 id="events-heading">Upcoming Events</h2>
-          <div class="ks-grid">
-            {events.slice(0, 3).map((item) => (
-              <article key={item.sys.id} class="ks-card">
-                <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
-                <h3>
-                  <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
-                </h3>
-                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
-                {item.fields.venueName ? (
-                  <p class="ks-meta">{item.fields.venueName}</p>
-                ) : null}
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {news.length > 0 ? (
-        <section aria-labelledby="news-heading">
-          <h2 id="news-heading">Latest News</h2>
-          <div class="ks-grid">
-            {news.slice(0, 3).map((item) => (
-              <article key={item.sys.id} class="ks-card">
-                <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
-                <h3>
-                  <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
-                </h3>
-                {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
-              </article>
-            ))}
           </div>
         </section>
       ) : null}
@@ -243,11 +320,19 @@ export function ServicesListPage(props: {
 
 export function ServiceDetailPage({ service }: { service: KistEntry<SupportServiceFields> }) {
   const f = service.fields;
+  const imgUrl = buildProxiedMediaUrl(f.image, { width: 1080, format: 'webp' });
   return (
     <article>
       <h1>{f.title}</h1>
       {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
-      <dl class="ks-card">
+      {imgUrl ? (
+        <img
+          class="ks-detail-hero-img"
+          src={imgUrl}
+          alt={f.image?.altText || f.title}
+        />
+      ) : null}
+      <dl class="ks-card ks-info-grid">
         {f.openingHours ? (
           <div>
             <dt><strong>Opening hours</strong></dt>
@@ -300,18 +385,28 @@ export function EventsListPage(props: {
         <p>No upcoming events listed yet.</p>
       ) : (
         <div class="ks-grid">
-          {props.events.map((item) => (
-            <article key={item.sys.id} class="ks-card">
-              <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
-              <h2>
-                <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
-              </h2>
-              {item.fields.summary ? <p>{item.fields.summary}</p> : null}
-              {item.fields.venueName ? (
-                <p class="ks-meta">{item.fields.venueName}</p>
-              ) : null}
-            </article>
-          ))}
+          {props.events.map((item) => {
+            const imgUrl = buildProxiedMediaUrl(item.fields.heroImage, { width: 640, format: 'webp' });
+            return (
+              <article key={item.sys.id} class="ks-card">
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={item.fields.heroImage?.altText || item.fields.title}
+                    loading="lazy"
+                  />
+                ) : null}
+                <p class="ks-meta">{formatUkDate(item.fields.startDate)}</p>
+                <h2>
+                  <a href={link(`/events/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h2>
+                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+                {item.fields.venueName ? (
+                  <p class="ks-meta">{item.fields.venueName}</p>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       )}
     </>
@@ -333,7 +428,7 @@ export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
         {f.isFree ? ' · Free entry' : ''}
       </p>
       {imgUrl ? (
-        <img src={imgUrl} alt={f.heroImage?.altText || f.title} />
+        <img class="ks-detail-hero-img" src={imgUrl} alt={f.heroImage?.altText || f.title} />
       ) : null}
       {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
       {f.accessibilityNotes ? (
@@ -367,15 +462,25 @@ export function NewsListPage(props: {
         <p>No news stories published yet.</p>
       ) : (
         <div class="ks-grid">
-          {props.stories.map((item) => (
-            <article key={item.sys.id} class="ks-card">
-              <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
-              <h2>
-                <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
-              </h2>
-              {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
-            </article>
-          ))}
+          {props.stories.map((item) => {
+            const imgUrl = buildProxiedMediaUrl(item.fields.featuredImage, { width: 640, format: 'webp' });
+            return (
+              <article key={item.sys.id} class="ks-card">
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={item.fields.featuredImage?.altText || item.fields.title}
+                    loading="lazy"
+                  />
+                ) : null}
+                <p class="ks-meta">{formatUkDate(item.fields.publishDate)}</p>
+                <h2>
+                  <a href={link(`/news/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h2>
+                {item.fields.excerpt ? <p>{item.fields.excerpt}</p> : null}
+              </article>
+            );
+          })}
         </div>
       )}
     </>
@@ -389,7 +494,7 @@ export function NewsDetailPage({ story }: { story: KistEntry<NewsStoryFields> })
     <article>
       <h1>{f.title}</h1>
       {f.publishDate ? <p class="ks-meta">Published {formatUkDate(f.publishDate)}</p> : null}
-      {imgUrl ? <img src={imgUrl} alt={f.featuredImage?.altText || f.title} /> : null}
+      {imgUrl ? <img class="ks-detail-hero-img" src={imgUrl} alt={f.featuredImage?.altText || f.title} /> : null}
       {f.excerpt ? <p class="ks-hero-lead">{f.excerpt}</p> : null}
       <RichTextBlock doc={f.body} />
     </article>
@@ -409,17 +514,27 @@ export function AppealsListPage(props: {
         <p>No active fundraising appeals right now.</p>
       ) : (
         <div class="ks-grid">
-          {props.appeals.map((item) => (
-            <article key={item.sys.id} class="ks-card">
-              {item.fields.isUrgent ? (
-                <span class="ks-badge ks-badge-urgent">Urgent</span>
-              ) : null}
-              <h2>
-                <a href={link(`/appeals/${item.fields.slug}`)}>{item.fields.title}</a>
-              </h2>
-              {item.fields.summary ? <p>{item.fields.summary}</p> : null}
-            </article>
-          ))}
+          {props.appeals.map((item) => {
+            const imgUrl = buildProxiedMediaUrl(item.fields.heroImage, { width: 640, format: 'webp' });
+            return (
+              <article key={item.sys.id} class="ks-card">
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={item.fields.heroImage?.altText || item.fields.title}
+                    loading="lazy"
+                  />
+                ) : null}
+                {item.fields.isUrgent ? (
+                  <span class="ks-badge ks-badge-urgent">Urgent</span>
+                ) : null}
+                <h2>
+                  <a href={link(`/appeals/${item.fields.slug}`)}>{item.fields.title}</a>
+                </h2>
+                {item.fields.summary ? <p>{item.fields.summary}</p> : null}
+              </article>
+            );
+          })}
         </div>
       )}
     </>
@@ -434,12 +549,14 @@ export function AppealDetailPage({
   org: OrgProfileFields | null;
 }) {
   const f = appeal.fields;
+  const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 960, format: 'webp' });
   const rawDonateUrl = f.donateUrl || org?.donateUrl;
   const donateUrl =
     rawDonateUrl && isSafeBlockUrl(rawDonateUrl) ? rawDonateUrl.trim() : null;
   return (
     <article>
       <h1>{f.title}</h1>
+      {imgUrl ? <img class="ks-detail-hero-img" src={imgUrl} alt={f.heroImage?.altText || f.title} /> : null}
       {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
       <RichTextBlock doc={f.story} />
       {f.giftAidEligible && org?.giftAidDeclaration ? (
@@ -473,9 +590,9 @@ export function TeamPage({ members }: { members: KistEntry<TeamMemberFields>[] }
       ) : (
         <div class="ks-grid">
           {members.map((m) => {
-            const imgUrl = buildProxiedMediaUrl(m.fields.photo, { width: 400, format: 'webp' });
+            const imgUrl = buildProxiedMediaUrl(m.fields.photo, { width: 480, format: 'webp' });
             return (
-              <article key={m.sys.id} class="ks-card">
+              <article key={m.sys.id} class="ks-card ks-card-team">
                 {imgUrl ? (
                   <img
                     src={imgUrl}
