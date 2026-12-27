@@ -39,6 +39,23 @@ export function buildPreviewUrl(siteId: string, draft: SiteThemeConfig): string 
   return `/_admin/preview/${encodeURIComponent(siteId)}?${qs.toString()}`;
 }
 
+export function buildKistCmsEditorUrl(
+  kistBaseUrl: string | undefined | null,
+  kistSpaceSlug: string | undefined | null,
+): string | null {
+  if (!kistBaseUrl || !kistSpaceSlug) return null;
+  try {
+    const parsed = new URL(kistBaseUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const base = parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    return `${base}/entries?space=${encodeURIComponent(kistSpaceSlug.trim())}`;
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
   const [sites, setSites] = useState<SanitizedSiteDto[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
@@ -63,7 +80,14 @@ export function App() {
         if (cancelled) return;
         setSites(res.sites);
         if (res.sites.length > 0) {
-          setSelectedSiteId(res.sites[0]!.id);
+          const params = new URLSearchParams(window.location.search);
+          const requestedSiteId = params.get('siteId');
+          const requestedSpace = params.get('space');
+          const matched =
+            (requestedSiteId && res.sites.find((s) => s.id === requestedSiteId)) ||
+            (requestedSpace && res.sites.find((s) => s.kistSpaceSlug === requestedSpace)) ||
+            res.sites[0]!;
+          setSelectedSiteId(matched.id);
         } else {
           setLoading(false);
         }
@@ -110,6 +134,11 @@ export function App() {
     if (!selectedSiteId || !draft) return '';
     return buildPreviewUrl(selectedSiteId, draft);
   }, [selectedSiteId, draft]);
+
+  const cmsEditorUrl = useMemo(
+    () => buildKistCmsEditorUrl(detail?.site.kistBaseUrl, detail?.site.kistSpaceSlug),
+    [detail?.site.kistBaseUrl, detail?.site.kistSpaceSlug],
+  );
 
   async function handleSaveTheme() {
     if (!selectedSiteId || !draft) return;
@@ -164,22 +193,35 @@ export function App() {
           )}
         </div>
 
-        {sites.length > 1 && (
-          <div className="ks-site-switcher">
-            <label htmlFor="site-selector">Charity site</label>
-            <select
-              id="site-selector"
-              value={selectedSiteId ?? ''}
-              onChange={(e) => setSelectedSiteId(e.target.value)}
+        <div className="ks-topbar-actions">
+          {cmsEditorUrl && (
+            <a
+              className="ks-btn-cms-editor"
+              href={cmsEditorUrl}
+              target="_blank"
+              rel="noopener noreferrer"
             >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.themeConfig.headerWordmark || s.subdomain} ({s.canonicalHost})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+              Edit Content in Kist CMS
+            </a>
+          )}
+
+          {sites.length > 1 && (
+            <div className="ks-site-switcher">
+              <label htmlFor="site-selector">Charity site</label>
+              <select
+                id="site-selector"
+                value={selectedSiteId ?? ''}
+                onChange={(e) => setSelectedSiteId(e.target.value)}
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.themeConfig.headerWordmark || s.subdomain} ({s.canonicalHost})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </header>
 
       {loadError && (

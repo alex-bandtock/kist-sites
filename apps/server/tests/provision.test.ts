@@ -411,4 +411,48 @@ describe('Phase 4B Provisioning & Offboarding API (/api/v1/provision)', () => {
     });
     expect(missingDel.status).toBe(404);
   });
+
+  it('reports hosted status via GET /api/v1/provision/:spaceSlug', async () => {
+    const { app } = buildFixture();
+
+    const before = await app.request(`https://${CONTROL_HOST}/api/v1/provision/forth-pantry`, {
+      method: 'GET',
+      headers: {
+        Host: CONTROL_HOST,
+        Authorization: `Bearer ${TEST_PROVISION_SECRET}`,
+      },
+    });
+    expect(before.status).toBe(200);
+    expect(await before.json()).toEqual({ hosted: false, site: null });
+
+    await app.request(`https://${CONTROL_HOST}/api/v1/provision`, {
+      method: 'POST',
+      headers: {
+        Host: CONTROL_HOST,
+        Authorization: `Bearer ${TEST_PROVISION_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(validPayload),
+    });
+
+    const after = await app.request(`https://${CONTROL_HOST}/api/v1/provision/forth-pantry`, {
+      method: 'GET',
+      headers: {
+        Host: CONTROL_HOST,
+        Authorization: `Bearer ${TEST_PROVISION_SECRET}`,
+      },
+    });
+    expect(after.status).toBe(200);
+    const json = (await after.json()) as {
+      hosted: boolean;
+      site: { subdomain: string; canonicalHost: string; url: string } | null;
+    };
+    expect(json.hosted).toBe(true);
+    expect(json.site).toMatchObject({
+      subdomain: 'forth-pantry',
+      canonicalHost: `forth-pantry.${SUBDOMAIN_SUFFIX}`,
+      url: `https://forth-pantry.${SUBDOMAIN_SUFFIX}`,
+    });
+  });
 });
+

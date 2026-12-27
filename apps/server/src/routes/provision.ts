@@ -217,6 +217,32 @@ export function createProvisionRoutes(deps: ProvisionRoutesDeps) {
     );
   });
 
+  // GET /api/v1/provision/:spaceSlug — check whether a Kist CMS space is hosted in Kist Sites
+  router.get('/api/v1/provision/:spaceSlug', async (c) => {
+    const spaceSlug = c.req.param('spaceSlug')?.trim();
+    if (!spaceSlug) {
+      return c.json({ error: 'Missing spaceSlug' }, 400);
+    }
+
+    const existing = await deps.siteStore.findBySpaceSlug(spaceSlug);
+    if (!existing) {
+      return c.json({ hosted: false, site: null }, 200);
+    }
+
+    return c.json(
+      {
+        hosted: true,
+        site: {
+          id: existing.site.id,
+          subdomain: existing.site.subdomain,
+          canonicalHost: existing.canonicalHost,
+          url: `https://${existing.canonicalHost}`,
+        },
+      },
+      200,
+    );
+  });
+
   // DELETE /api/v1/provision/:spaceSlug
   router.delete('/api/v1/provision/:spaceSlug', async (c) => {
     const spaceSlug = c.req.param('spaceSlug')?.trim();

@@ -73,6 +73,37 @@ body {
   color: var(--muted);
 }
 
+.ks-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ks-btn-cms-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.48rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  border: 1px solid var(--brand);
+}
+
+.ks-btn-cms-editor:hover {
+  filter: brightness(1.08);
+}
+
+.ks-btn-cms-editor:focus-visible {
+  outline: 3px solid #ffdd00;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ink);
+}
+
 .ks-site-switcher {
   display: flex;
   align-items: center;

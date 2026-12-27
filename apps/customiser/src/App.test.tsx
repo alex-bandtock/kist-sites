@@ -385,4 +385,17 @@ describe('Site Customiser SPA', () => {
       expect(val.trim().length).toBeGreaterThan(0);
     }
   });
+
+  it('renders Edit Content in Kist CMS button linking to the paired Kist CMS space editor', async () => {
+    setupMockFetch();
+    render(<App />);
+
+    const cmsBtn = await screen.findByRole('link', { name: /Edit Content in Kist CMS/i });
+    expect(cmsBtn.getAttribute('href')).toBe(
+      `${MOCK_SITE_DETAIL.site.kistBaseUrl.replace(/\/+$/, '')}/entries?space=${encodeURIComponent(MOCK_SITE_DETAIL.site.kistSpaceSlug)}`,
+    );
+    expect(cmsBtn.getAttribute('target')).toBe('_blank');
+    expect(cmsBtn.getAttribute('rel')).toContain('noopener');
+  });
 });
+
