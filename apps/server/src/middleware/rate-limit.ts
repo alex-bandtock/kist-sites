@@ -6,6 +6,7 @@ export interface RateLimitConfig {
   refillPerSecond: number;
   nowMs?: () => number;
   maxEntries?: number;
+  trustCloudflareHeader?: boolean;
 }
 
 interface BucketState {
@@ -13,14 +14,29 @@ interface BucketState {
   lastRefillMs: number;
 }
 
-function extractClientIp(getHeader: (name: string) => string | undefined): string {
-  const cfIp = getHeader('cf-connecting-ip')?.trim();
-  if (cfIp) return cfIp;
+function extractClientIp(
+  getHeader: (name: string) => string | undefined,
+  trustCloudflareHeader = true,
+): string {
+  if (trustCloudflareHeader) {
+    const cfIp = getHeader('cf-connecting-ip')?.trim();
+    if (cfIp) return cfIp;
 
-  const xff = getHeader('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
+    const xff = getHeader('x-forwarded-for');
+    if (xff) {
+      const first = xff.split(',')[0]?.trim();
+      if (first) return first;
+    }
+  } else {
+    const xff = getHeader('x-forwarded-for');
+    if (xff) {
+      const parts = xff
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0);
+      const rightmost = parts[parts.length - 1];
+      if (rightmost) return rightmost;
+    }
   }
 
   const realIp = getHeader('x-real-ip')?.trim();
@@ -53,9 +69,11 @@ export function createRateLimitMiddleware(config: RateLimitConfig): MiddlewareHa
     }
   }
 
+  const trustCloudflareHeader = config.trustCloudflareHeader ?? true;
+
   return async (c, next) => {
     const now = nowMs();
-    const ip = extractClientIp((name) => c.req.header(name));
+    const ip = extractClientIp((name) => c.req.header(name), trustCloudflareHeader);
     const key = `${config.bucket}:${ip}`;
 
     let state = buckets.get(key);

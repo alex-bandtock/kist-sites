@@ -116,6 +116,18 @@ function buildNavItems(
   }));
 }
 
+function formatPhone(raw: unknown): { display: string; tel: string } | null {
+  if (raw === null || raw === undefined) return null;
+  const str =
+    typeof raw === 'string'
+      ? raw.trim()
+      : typeof raw === 'number' && Number.isFinite(raw)
+        ? String(raw)
+        : '';
+  if (!str) return null;
+  return { display: str, tel: str.replace(/\s+/g, '') };
+}
+
 export function SiteLayout(props: LayoutProps) {
   const {
     site,
@@ -291,11 +303,14 @@ export function SiteLayout(props: LayoutProps) {
               <div>
                 <h2>Contact &amp; Safeguarding</h2>
                 <ul>
-                  {org?.phone ? (
-                    <li>
-                      Tel: <a href={`tel:${org.phone.replace(/\s+/g, '')}`}>{org.phone}</a>
-                    </li>
-                  ) : null}
+                  {(() => {
+                    const phone = formatPhone(org?.phone);
+                    return phone ? (
+                      <li>
+                        Tel: <a href={`tel:${phone.tel}`}>{phone.display}</a>
+                      </li>
+                    ) : null;
+                  })()}
                   {org?.email ? (
                     <li>
                       Email: <a href={`mailto:${org.email}`}>{org.email}</a>

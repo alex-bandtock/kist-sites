@@ -34,6 +34,12 @@ export function createConsoleEmailSender(): EmailSender {
   };
 }
 
+export type MagicLinkEmailAuthorizer = (params: {
+  email: string;
+  siteId: string;
+  spaceSlug: string;
+}) => Promise<boolean> | boolean;
+
 export interface AuthRoutesDeps {
   controlHost: string;
   isProduction: boolean;
@@ -41,13 +47,17 @@ export interface AuthRoutesDeps {
   siteStore: SiteStore;
   authStore: AuthStore;
   emailSender?: EmailSender;
+  isAuthorizedMagicLinkEmail?: MagicLinkEmailAuthorizer;
   nowMs?: () => number;
 }
 
-const MagicLinkRequestSchema = z.object({
-  email: z.string().trim().email(),
-  spaceSlug: z.string().trim().min(1).max(120),
-});
+const MagicLinkRequestSchema = z
+  .object({
+    email: z.string().trim().email(),
+    spaceSlug: z.string().trim().min(1).max(120).optional(),
+    siteId: z.string().trim().min(1).max(120).optional(),
+  })
+  .refine((v) => Boolean(v.spaceSlug || v.siteId), 'Either spaceSlug or siteId is required');
 
 export function createAuthRoutes(deps: AuthRoutesDeps) {
   const router = new Hono<{ Variables: HostVariables }>();
@@ -137,15 +147,17 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
     }
 
     const record = await deps.siteStore.findById(session.siteId);
+    const sessionDto = {
+      userId: session.userId,
+      email: session.email,
+      role: session.role,
+      siteId: session.siteId,
+      spaceSlug: record?.site.kistSpaceSlug ?? '',
+    };
     return c.json({
       authenticated: true,
-      session: {
-        userId: session.userId,
-        email: session.email,
-        role: session.role,
-        siteId: session.siteId,
-        spaceSlug: record?.site.kistSpaceSlug ?? '',
-      },
+      ...sessionDto,
+      session: sessionDto,
     });
   });
 
@@ -169,8 +181,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
     return c.json({ ok: true });
   });
 
-  // POST /auth/magic-link/request
-  router.post('/auth/magic-link/request', async (c) => {
+  // POST /auth/magic-link/request & alias POST /auth/magic-link
+  const handleMagicLinkRequest: MiddlewareHandler<{ Variables: HostVariables }> = async (c) => {
     c.header('Cache-Control', 'private, no-store');
 
     let body: unknown;
@@ -191,9 +203,30 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
       );
     }
 
-    const { email, spaceSlug } = parsed.data;
-    const record = await deps.siteStore.findBySpaceSlug(spaceSlug);
+    const { email, spaceSlug, siteId } = parsed.data;
+    const record = spaceSlug
+      ? await deps.siteStore.findBySpaceSlug(spaceSlug)
+      : siteId
+        ? await deps.siteStore.findById(siteId)
+        : null;
     if (record) {
+      let authorized = false;
+      if (deps.isAuthorizedMagicLinkEmail) {
+        authorized = Boolean(
+          await deps.isAuthorizedMagicLinkEmail({
+            email,
+            siteId: record.site.id,
+            spaceSlug: record.site.kistSpaceSlug,
+          }),
+        );
+      } else if (!deps.isProduction) {
+        authorized = true;
+      }
+
+      if (!authorized) {
+        return c.json({ ok: true });
+      }
+
       const rawToken = generateOpaqueToken();
       const expiresAt = new Date(nowMs() + MAGIC_LINK_TTL_SECONDS * 1000);
       await deps.authStore.createMagicLinkToken({
@@ -225,7 +258,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
 
       await emailSender.sendMagicLink({
         to: email,
-        spaceSlug,
+        spaceSlug: record.site.kistSpaceSlug,
         verifyUrl,
         expiresAt,
       });
@@ -233,7 +266,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
 
     // Always return 200 to prevent space/email enumeration
     return c.json({ ok: true });
-  });
+  };
+
+  router.post('/auth/magic-link/request', handleMagicLinkRequest);
+  router.post('/auth/magic-link', handleMagicLinkRequest);
 
   // GET /auth/magic-link/verify?token=...
   router.get('/auth/magic-link/verify', async (c) => {

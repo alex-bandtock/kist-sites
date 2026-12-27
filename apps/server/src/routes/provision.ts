@@ -5,6 +5,7 @@ import { constantTimeEqual, type SecretCipher } from '../crypto/secrets.js';
 import type { ResolvedSiteRecord, SiteStore } from '../db/index.js';
 import { DEFAULT_THEME_CONFIG, type SiteThemeConfig } from '../db/schema.js';
 import type { DomainProvider } from '../domains/provider.js';
+import { isSafeKistBaseUrl } from '../kist/urls.js';
 import { evictTenantCacheForSite, type HostVariables } from '../middleware/host.js';
 
 const SUBDOMAIN_RE = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
@@ -81,6 +82,7 @@ const ProvisionBodySchema = z.object({
 
 export interface ProvisionRoutesDeps {
   subdomainSuffix: string;
+  isProduction?: boolean;
   provisioningSecret?: string;
   siteStore: SiteStore;
   cipher: SecretCipher;
@@ -140,6 +142,10 @@ export function createProvisionRoutes(deps: ProvisionRoutesDeps) {
     }
 
     const input = parsed.data;
+    if (!isSafeKistBaseUrl(input.kistBaseUrl, { isProduction: deps.isProduction })) {
+      return c.json({ error: 'Unsafe or disallowed kistBaseUrl' }, 400);
+    }
+
     const normalizedBaseUrl = input.kistBaseUrl.replace(/\/+$/, '');
     const kistDeliveryKeyEnc = deps.cipher.encrypt(input.deliveryKey);
     const kistPreviewKeyEnc = deps.cipher.encrypt(input.previewKey);

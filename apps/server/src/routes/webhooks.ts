@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import type { TtlLruCache } from '../cache/lru.js';
 import type { CachePurger } from '../cache/purger.js';
@@ -6,6 +7,40 @@ import type { ResolvedSiteRecord, SiteStore } from '../db/index.js';
 import { planPurgeUrls, type KistWebhookPayload } from '../kist/urls.js';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
+
+async function readBodyWithLimit(req: Request, maxBytes: number): Promise<string | null> {
+  const body = req.body;
+  if (!body) {
+    return '';
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(combined);
+}
 
 export function createWebhookRoutes(deps: {
   store: SiteStore;
@@ -24,8 +59,8 @@ export function createWebhookRoutes(deps: {
       return c.json({ error: 'Payload too large' }, 413);
     }
 
-    const rawBody = await c.req.text();
-    if (Buffer.byteLength(rawBody, 'utf8') > MAX_WEBHOOK_BODY_BYTES) {
+    const rawBody = await readBodyWithLimit(c.req.raw, MAX_WEBHOOK_BODY_BYTES);
+    if (rawBody === null) {
       return c.json({ error: 'Payload too large' }, 413);
     }
 
@@ -47,9 +82,10 @@ export function createWebhookRoutes(deps: {
     }
 
     const signingSecret = deps.cipher.decrypt(record.site.kistWebhookSecretEnc);
+    const timestampHeader = c.req.header('x-kist-timestamp');
     const verification = verifyKistWebhookSignature({
       signingSecret,
-      timestampHeader: c.req.header('x-kist-timestamp'),
+      timestampHeader,
       signatureHeader: c.req.header('x-kist-signature-256'),
       rawBody,
     });
@@ -58,7 +94,10 @@ export function createWebhookRoutes(deps: {
       return c.json({ error: verification.reason ?? 'Unauthorized webhook' }, 401);
     }
 
-    const deliveryId = c.req.header('x-kist-delivery') || payload.id || `${Date.now()}`;
+    const signedDigestId = `sig:${createHash('sha256')
+      .update(`${(timestampHeader ?? '').trim()}.${rawBody}`, 'utf8')
+      .digest('hex')}`;
+    const deliveryId = c.req.header('x-kist-delivery') || payload.id || signedDigestId;
     const event = c.req.header('x-kist-event') || payload.event || 'unknown';
 
     const urls = planPurgeUrls({
@@ -67,15 +106,27 @@ export function createWebhookRoutes(deps: {
       payload,
     });
 
-    const recorded = await deps.store.recordWebhookDelivery({
-      deliveryId,
+    // Deduplicate on signed payload digest so mutating unsigned X-Kist-Delivery cannot replay a webhook
+    const recordedSigned = await deps.store.recordWebhookDelivery({
+      deliveryId: signedDigestId,
       siteId: record.site.id,
       event,
       purgedUrls: urls,
     });
-
-    if (recorded === 'duplicate') {
+    if (recordedSigned === 'duplicate') {
       return c.json({ status: 'duplicate', deliveryId }, 200);
+    }
+
+    if (deliveryId !== signedDigestId) {
+      const recordedHeader = await deps.store.recordWebhookDelivery({
+        deliveryId,
+        siteId: record.site.id,
+        event,
+        purgedUrls: urls,
+      });
+      if (recordedHeader === 'duplicate') {
+        return c.json({ status: 'duplicate', deliveryId }, 200);
+      }
     }
 
     // Evict in-process tenant metadata cache for all hosts belonging to this site

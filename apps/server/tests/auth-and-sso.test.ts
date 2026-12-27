@@ -158,6 +158,11 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
     ssoSecret?: string;
     isProduction?: boolean;
     nowMs?: () => number;
+    isAuthorizedMagicLinkEmail?: (params: {
+      email: string;
+      siteId: string;
+      spaceSlug: string;
+    }) => Promise<boolean> | boolean;
   }) {
     const siteA = makeSiteRow('site-a', 'forth-pantry', cipher);
     const siteB = makeSiteRow('site-b', 'clyde-shelter', cipher);
@@ -179,6 +184,7 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
       store,
       authStore,
       emailSender,
+      isAuthorizedMagicLinkEmail: opts?.isAuthorizedMagicLinkEmail,
       authNowMs: opts?.nowMs,
       cipher,
       purger: createNoopPurger(),
@@ -268,10 +274,20 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
     expect(meRes.headers.get('cache-control')).toBe('private, no-store');
     const meJson = (await meRes.json()) as {
       authenticated: boolean;
+      userId: string;
+      email: string;
+      role: string;
+      siteId: string;
+      spaceSlug: string;
       session: { userId: string; email: string; role: string; siteId: string; spaceSlug: string };
     };
     expect(meJson).toEqual({
       authenticated: true,
+      userId: 'user-42',
+      email: 'trustee@forthpantry.org.uk',
+      role: 'admin',
+      siteId: siteA.id,
+      spaceSlug: 'forth-pantry',
       session: {
         userId: 'user-42',
         email: 'trustee@forthpantry.org.uk',
@@ -588,7 +604,10 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
     expect(devVerifyUrl).not.toContain('evil.attacker.example');
 
     // Production mode: always forces https regardless of X-Forwarded-Proto or http request URL
-    const prodFixture = buildFixture({ isProduction: true });
+    const prodFixture = buildFixture({
+      isProduction: true,
+      isAuthorizedMagicLinkEmail: ({ email }) => email === 'alice@forthpantry.org.uk',
+    });
     const prodRes = await prodFixture.app.request(`http://${CONTROL_HOST}/auth/magic-link/request`, {
       method: 'POST',
       headers: {

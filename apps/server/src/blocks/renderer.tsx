@@ -83,6 +83,18 @@ function resolveBlockHref(
   return { href: trimmed, isExternal };
 }
 
+function formatPhone(raw: unknown): { display: string; tel: string } | null {
+  if (raw === null || raw === undefined) return null;
+  const str =
+    typeof raw === 'string'
+      ? raw.trim()
+      : typeof raw === 'number' && Number.isFinite(raw)
+        ? String(raw)
+        : '';
+  if (!str) return null;
+  return { display: str, tel: str.replace(/\s+/g, '') };
+}
+
 export function PageBlocksRenderer(props: {
   sections: PageSection[];
   data: PageBlocksData;
@@ -228,8 +240,15 @@ export function PageBlocksRenderer(props: {
                     {(data.appeals ?? []).slice(0, limit).map((item) => {
                       const f = item.fields;
                       const pct =
-                        f.targetAmountGbp && f.raisedAmountGbp
-                          ? Math.min(100, Math.round((f.raisedAmountGbp / f.targetAmountGbp) * 100))
+                        typeof f.targetAmountGbp === 'number' &&
+                        Number.isFinite(f.targetAmountGbp) &&
+                        f.targetAmountGbp > 0 &&
+                        typeof f.raisedAmountGbp === 'number' &&
+                        Number.isFinite(f.raisedAmountGbp)
+                          ? Math.max(
+                              0,
+                              Math.min(100, Math.round((f.raisedAmountGbp / f.targetAmountGbp) * 100)),
+                            )
                           : null;
                       return (
                         <article key={item.sys.id} class="ks-card">
@@ -397,12 +416,15 @@ export function PageBlocksRenderer(props: {
                         {org.postcode ? `, ${org.postcode}` : ''}
                       </li>
                     ) : null}
-                    {org?.phone ? (
-                      <li>
-                        <strong>Telephone:</strong>{' '}
-                        <a href={`tel:${org.phone.replace(/\s+/g, '')}`}>{org.phone}</a>
-                      </li>
-                    ) : null}
+                    {(() => {
+                      const phone = formatPhone(org?.phone);
+                      return phone ? (
+                        <li>
+                          <strong>Telephone:</strong>{' '}
+                          <a href={`tel:${phone.tel}`}>{phone.display}</a>
+                        </li>
+                      ) : null;
+                    })()}
                     {org?.email ? (
                       <li>
                         <strong>Email:</strong> <a href={`mailto:${org.email}`}>{org.email}</a>

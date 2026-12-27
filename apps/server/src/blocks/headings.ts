@@ -17,6 +17,19 @@ const MAX_WALK_DEPTH = 32;
  * - Prevents any skipped heading levels (e.g. `h1 -> h4` becomes `h2 -> h3` when `minLevel = 2`,
  *   or `h3 -> h4` when `minLevel = 3`).
  */
+function hasNonWhitespaceText(node: RichTextNode, depth = 0): boolean {
+  if (!node || typeof node !== 'object' || depth > MAX_WALK_DEPTH) {
+    return false;
+  }
+  if (typeof node.text === 'string' && node.text.trim().length > 0) {
+    return true;
+  }
+  if (Array.isArray(node.content)) {
+    return node.content.some((child) => hasNonWhitespaceText(child, depth + 1));
+  }
+  return false;
+}
+
 export function normalizeRichTextHeadings(
   doc: RichTextDocument | null | undefined,
   minLevel = 2,
@@ -32,7 +45,7 @@ export function normalizeRichTextHeadings(
 
   let prevLevel = effectiveMin - 1;
 
-  function walk(node: RichTextNode, depth: number): RichTextNode {
+  function walk(node: RichTextNode, depth: number): RichTextNode | null {
     if (!node || typeof node !== 'object') {
       return node;
     }
@@ -41,6 +54,10 @@ export function normalizeRichTextHeadings(
     }
 
     if (node.type === 'heading') {
+      if (!hasNonWhitespaceText(node)) {
+        return null;
+      }
+
       const rawLevel =
         typeof node.attrs?.level === 'number' && Number.isFinite(node.attrs.level)
           ? Math.trunc(node.attrs.level)
@@ -49,7 +66,9 @@ export function normalizeRichTextHeadings(
       prevLevel = clamped;
 
       const nextChildren = Array.isArray(node.content)
-        ? node.content.map((child) => walk(child, depth + 1))
+        ? node.content
+            .map((child) => walk(child, depth + 1))
+            .filter((child): child is RichTextNode => child !== null)
         : undefined;
       const nextNode: RichTextNode = {
         ...node,
@@ -65,7 +84,9 @@ export function normalizeRichTextHeadings(
     }
 
     const nextChildren = Array.isArray(node.content)
-      ? node.content.map((child) => walk(child, depth + 1))
+      ? node.content
+          .map((child) => walk(child, depth + 1))
+          .filter((child): child is RichTextNode => child !== null)
       : undefined;
     const cloned: RichTextNode = { ...node };
     if (nextChildren !== undefined) {
@@ -79,7 +100,9 @@ export function normalizeRichTextHeadings(
     type: 'doc',
   };
   if (Array.isArray(doc.content)) {
-    result.content = doc.content.map((child) => walk(child, 1));
+    result.content = doc.content
+      .map((child) => walk(child, 1))
+      .filter((child): child is RichTextNode => child !== null);
   }
   return result;
 }

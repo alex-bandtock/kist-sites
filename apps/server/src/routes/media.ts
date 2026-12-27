@@ -5,6 +5,15 @@ const SAFE_ASSET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_VERSION_RE = /^[a-zA-Z0-9._:-]{1,64}$/;
 const ALLOWED_FORMATS = new Set(['webp', 'avif', 'jpeg', 'png']);
 const ALLOWED_FITS = new Set(['cover', 'contain', 'inside', 'outside', 'fill']);
+const SAFE_INLINE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+  'application/pdf',
+]);
+const MEDIA_SANDBOX_CSP = "sandbox; default-src 'none'";
 
 function parseBoundedInt(raw: string | undefined, min: number, max: number): string | null {
   if (!raw || !/^\d+$/.test(raw)) return null;
@@ -80,6 +89,7 @@ export function createMediaProxyRoutes(deps: { fetchImpl?: typeof fetch } = {}) 
       const etag = res.headers.get('etag');
       if (etag) headers.set('ETag', etag);
       headers.set('Cache-Control', res.headers.get('cache-control') ?? cacheControl);
+      headers.set('Content-Security-Policy', MEDIA_SANDBOX_CSP);
       headers.set('X-Content-Type-Options', 'nosniff');
       return new Response(null, { status: 304, headers });
     }
@@ -89,13 +99,20 @@ export function createMediaProxyRoutes(deps: { fetchImpl?: typeof fetch } = {}) 
     }
 
     const headers = new Headers();
-    const contentType = res.headers.get('content-type');
-    if (contentType) headers.set('Content-Type', contentType);
-    const contentDisposition = res.headers.get('content-disposition');
-    if (contentDisposition) headers.set('Content-Disposition', contentDisposition);
+    const rawContentType = res.headers.get('content-type') ?? '';
+    const mimeEssence = rawContentType.split(';')[0]?.trim().toLowerCase() ?? '';
+    if (SAFE_INLINE_MIME_TYPES.has(mimeEssence)) {
+      headers.set('Content-Type', rawContentType);
+      const contentDisposition = res.headers.get('content-disposition');
+      if (contentDisposition) headers.set('Content-Disposition', contentDisposition);
+    } else {
+      headers.set('Content-Type', 'application/octet-stream');
+      headers.set('Content-Disposition', 'attachment');
+    }
     const etag = res.headers.get('etag');
     if (etag) headers.set('ETag', etag);
     headers.set('Cache-Control', cacheControl);
+    headers.set('Content-Security-Policy', MEDIA_SANDBOX_CSP);
     headers.set('X-Content-Type-Options', 'nosniff');
 
     return new Response(res.body, { status: 200, headers });

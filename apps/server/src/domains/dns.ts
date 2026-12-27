@@ -38,7 +38,8 @@ export interface DnsVerificationResult {
 
 export interface VerifyDomainDnsParams {
   hostname: string;
-  expectedCnameTarget: string;
+  expectedCnameTarget: string | string[];
+  acceptedCnameTargets?: string[];
   expectedTxtName?: string | null;
   expectedTxtValue?: string | null;
   resolver?: DnsResolver;
@@ -53,7 +54,17 @@ export async function verifyDomainDns(
 ): Promise<DnsVerificationResult> {
   const resolver = params.resolver ?? DEFAULT_DNS_RESOLVER;
   const normalizedHost = normalizeHost(params.hostname);
-  const expectedTarget = normalizeDnsTarget(params.expectedCnameTarget);
+  const primaryTargets = Array.isArray(params.expectedCnameTarget)
+    ? params.expectedCnameTarget
+    : [params.expectedCnameTarget];
+  const expectedTargets = Array.from(
+    new Set(
+      [...primaryTargets, ...(params.acceptedCnameTargets ?? [])]
+        .map(normalizeDnsTarget)
+        .filter((t) => t.length > 0),
+    ),
+  );
+  const expectedTarget = expectedTargets[0] ?? '';
 
   if (!normalizedHost) {
     return {
@@ -74,7 +85,7 @@ export async function verifyDomainDns(
   try {
     const rawCnames = await resolver.resolveCname(normalizedHost);
     cnameRecords = rawCnames.map(normalizeDnsTarget);
-    cnameValid = cnameRecords.some((rec) => rec === expectedTarget);
+    cnameValid = cnameRecords.some((rec) => expectedTargets.includes(rec));
   } catch (err) {
     const code = getDnsErrorCode(err);
     if (!code || !NOT_FOUND_DNS_CODES.has(code)) {
@@ -121,13 +132,15 @@ export async function verifyDomainDns(
   }
 
   if (cnameValid && txtValid) {
+    const matchedTarget =
+      cnameRecords.find((rec) => expectedTargets.includes(rec)) ?? expectedTarget;
     return {
       cnameValid: true,
       cnameRecords,
       txtValid: true,
       txtRecords,
       summaryStatus: 'dns_verified',
-      message: `DNS verified: ${normalizedHost} points to ${expectedTarget}.`,
+      message: `DNS verified: ${normalizedHost} points to ${matchedTarget}.`,
     };
   }
 
@@ -238,7 +251,8 @@ export function computeDomainOnboardingStatus(
 
 export async function pollDomainVerification(params: {
   hostname: string;
-  expectedCnameTarget: string;
+  expectedCnameTarget: string | string[];
+  acceptedCnameTargets?: string[];
   expectedTxtName?: string | null;
   expectedTxtValue?: string | null;
   providerHostnameId?: string | null;
@@ -248,6 +262,7 @@ export async function pollDomainVerification(params: {
   const dnsResult = await verifyDomainDns({
     hostname: params.hostname,
     expectedCnameTarget: params.expectedCnameTarget,
+    acceptedCnameTargets: params.acceptedCnameTargets,
     expectedTxtName: params.expectedTxtName,
     expectedTxtValue: params.expectedTxtValue,
     resolver: params.resolver,

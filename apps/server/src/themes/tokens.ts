@@ -1,5 +1,9 @@
 import type { SiteThemeConfig } from '../db/schema.js';
-import { pickAccessibleInk, validateBrandColor } from './contrast.js';
+import {
+  pickAccessibleInk,
+  validateBrandColor,
+  type ColorContrastReport,
+} from './contrast.js';
 
 export type ThemeId = 'cairn' | 'civic' | 'beacon';
 
@@ -67,15 +71,38 @@ export function getThemeTokenPreset(themeId?: string): ThemeTokenPreset {
   return THEME_TOKEN_PRESETS.cairn;
 }
 
+export function validateBrandColorForTheme(
+  hex: string,
+  themeId?: string,
+): ColorContrastReport {
+  const preset = getThemeTokenPreset(themeId);
+  const surfaceReport = validateBrandColor(hex, preset.surface);
+  if (!surfaceReport.valid) {
+    return surfaceReport;
+  }
+
+  const surfaceAltReport = validateBrandColor(hex, preset.surfaceAlt);
+  if (!surfaceAltReport.valid) {
+    return {
+      ...surfaceAltReport,
+      message: `Contrast ratio ${surfaceAltReport.ratioOnSurface.toFixed(2)}:1 on secondary surface (${preset.surfaceAlt}) is below WCAG 2.1 AA minimum (4.5:1). Choose a darker shade.`,
+    };
+  }
+
+  return surfaceAltReport.ratioOnSurface < surfaceReport.ratioOnSurface
+    ? surfaceAltReport
+    : surfaceReport;
+}
+
 export function resolveThemeTokens(config: SiteThemeConfig): ResolvedThemeTokens {
   const preset = getThemeTokenPreset(config.themeId);
 
-  const primaryReport = validateBrandColor(config.primaryColor, preset.surface);
+  const primaryReport = validateBrandColorForTheme(config.primaryColor, config.themeId);
   const primary = primaryReport.valid ? config.primaryColor.trim() : preset.defaultPrimary;
   const primaryInk = pickAccessibleInk(primary);
 
   const rawAccent = config.accentColor ?? preset.defaultAccent;
-  const accentReport = validateBrandColor(rawAccent, preset.surface);
+  const accentReport = validateBrandColorForTheme(rawAccent, config.themeId);
   const accent = accentReport.valid ? rawAccent.trim() : preset.defaultAccent;
   const accentInk = pickAccessibleInk(accent);
 

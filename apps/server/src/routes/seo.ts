@@ -4,13 +4,23 @@ import type { ContentClientFactory } from '../kist/blueprinted.js';
 import { isReservedPageSlug, localizedPath } from '../kist/urls.js';
 import type { HostVariables } from '../middleware/host.js';
 
-function escapeXml(value: string): string {
-  return value
+const XML_ILLEGAL_CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+function escapeXml(value: unknown): string {
+  return String(value ?? '')
+    .replace(XML_ILLEGAL_CONTROL_CHARS_RE, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function formatRssPubDate(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toUTCString();
 }
 
 export function createSeoRoutes(deps: {
@@ -71,15 +81,30 @@ export function createSeoRoutes(deps: {
       '/contact',
       '/accessibility',
       '/privacy',
-      ...services.map((s) => `/services/${s.fields.slug}`),
-      ...events.map((e) => `/events/${e.fields.slug}`),
-      ...news.map((n) => `/news/${n.fields.slug}`),
-      ...appeals.map((a) => `/appeals/${a.fields.slug}`),
+      ...services
+        .map((s) => (typeof s.fields?.slug === 'string' ? s.fields.slug.trim() : ''))
+        .filter(Boolean)
+        .map((slug) => `/services/${slug}`),
+      ...events
+        .map((e) => (typeof e.fields?.slug === 'string' ? e.fields.slug.trim() : ''))
+        .filter(Boolean)
+        .map((slug) => `/events/${slug}`),
+      ...news
+        .map((n) => (typeof n.fields?.slug === 'string' ? n.fields.slug.trim() : ''))
+        .filter(Boolean)
+        .map((slug) => `/news/${slug}`),
+      ...appeals
+        .map((a) => (typeof a.fields?.slug === 'string' ? a.fields.slug.trim() : ''))
+        .filter(Boolean)
+        .map((slug) => `/appeals/${slug}`),
     ]);
     for (const pg of pages) {
-      const slug = pg.fields.slug?.trim();
-      if (slug && !isReservedPageSlug(slug)) {
-        pathSet.add(`/${slug}`);
+      const rawSlug = pg.fields?.slug;
+      if (typeof rawSlug === 'string' && !isReservedPageSlug(rawSlug)) {
+        const slug = rawSlug.trim();
+        if (slug) {
+          pathSet.add(`/${slug}`);
+        }
       }
     }
     const paths = Array.from(pathSet);
@@ -133,18 +158,27 @@ export function createSeoRoutes(deps: {
     const charityName = orgEntry?.fields?.name || tenant.site.subdomain;
 
     const items = [
-      ...news.map((n) => ({
-        title: n.fields.title,
-        link: `${origin}/news/${n.fields.slug}`,
-        description: n.fields.excerpt ?? '',
-        pubDate: n.fields.publishDate ?? n.sys.updatedAt,
-      })),
-      ...events.map((e) => ({
-        title: `Event: ${e.fields.title}`,
-        link: `${origin}/events/${e.fields.slug}`,
-        description: e.fields.summary ?? '',
-        pubDate: e.fields.startDate ?? e.sys.updatedAt,
-      })),
+      ...news.map((n) => {
+        const slug = typeof n.fields?.slug === 'string' ? n.fields.slug.trim() : '';
+        return {
+          title: typeof n.fields?.title === 'string' ? n.fields.title : '',
+          link: slug ? `${origin}/news/${slug}` : `${origin}/news`,
+          description: typeof n.fields?.excerpt === 'string' ? n.fields.excerpt : '',
+          pubDate:
+            formatRssPubDate(n.fields?.publishDate) ?? formatRssPubDate(n.sys?.updatedAt),
+        };
+      }),
+      ...events.map((e) => {
+        const slug = typeof e.fields?.slug === 'string' ? e.fields.slug.trim() : '';
+        const rawTitle = typeof e.fields?.title === 'string' ? e.fields.title : '';
+        return {
+          title: rawTitle ? `Event: ${rawTitle}` : 'Event',
+          link: slug ? `${origin}/events/${slug}` : `${origin}/events`,
+          description: typeof e.fields?.summary === 'string' ? e.fields.summary : '',
+          pubDate:
+            formatRssPubDate(e.fields?.startDate) ?? formatRssPubDate(e.sys?.updatedAt),
+        };
+      }),
     ];
 
     const xml =
@@ -157,7 +191,7 @@ export function createSeoRoutes(deps: {
       items
         .map(
           (item) =>
-            `<item><title>${escapeXml(item.title)}</title><link>${escapeXml(item.link)}</link><guid>${escapeXml(item.link)}</guid><description>${escapeXml(item.description)}</description><pubDate>${escapeXml(new Date(item.pubDate).toUTCString())}</pubDate></item>`,
+            `<item><title>${escapeXml(item.title)}</title><link>${escapeXml(item.link)}</link><guid>${escapeXml(item.link)}</guid><description>${escapeXml(item.description)}</description>${item.pubDate ? `<pubDate>${escapeXml(item.pubDate)}</pubDate>` : ''}</item>`,
         )
         .join('') +
       `</channel></rss>`;

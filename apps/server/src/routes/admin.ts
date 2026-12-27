@@ -14,6 +14,7 @@ import {
   type UkRegistrarId,
 } from '../domains/registrars.js';
 import type { ContentClientFactory } from '../kist/blueprinted.js';
+import { isSafeKistBaseUrl } from '../kist/urls.js';
 import type { AdminAuthVariables } from '../middleware/auth.js';
 import {
   evictTenantCacheForSite,
@@ -24,15 +25,16 @@ import type { PreviewVariables } from '../middleware/preview.js';
 import type { SecurityVariables } from '../middleware/security.js';
 import { SiteLayout } from '../themes/SiteLayout.js';
 import { HomePage } from '../themes/cairn/pages.js';
-import { parseHexColor, validateBrandColor } from '../themes/contrast.js';
+import { parseHexColor } from '../themes/contrast.js';
 import { listThemes } from '../themes/registry.js';
-import { getThemeTokenPreset, resolveThemeTokens } from '../themes/tokens.js';
+import { resolveThemeTokens, validateBrandColorForTheme } from '../themes/tokens.js';
 
 type AppVariables = HostVariables & PreviewVariables & SecurityVariables & AdminAuthVariables;
 
 export interface AdminRoutesDeps {
   controlHost: string;
   subdomainSuffix: string;
+  isProduction?: boolean;
   previewSigningSecret: string;
   fallbackOrigin: string;
   store: SiteStore;
@@ -122,6 +124,10 @@ const ThemeUpdateSchema = z.object({
   navItems: z.array(NavItemSchema).max(20).optional(),
 });
 
+const ThemePatchSchema = ThemeUpdateSchema.partial().extend({
+  enabledSections: ThemeUpdateSchema.shape.enabledSections.partial().optional(),
+});
+
 const KeysUpdateSchema = z
   .object({
     deliveryKey: z.string().trim().min(1).optional(),
@@ -148,6 +154,7 @@ const KeysUpdateSchema = z
 const AddDomainSchema = z.object({
   hostname: z.string().trim().min(1).max(253),
   registrarId: RegistrarIdSchema.optional(),
+  isCanonical: z.boolean().optional(),
 });
 
 const VolunteerEmailSchema = z.object({
@@ -203,6 +210,7 @@ async function preflightKistKey(params: {
   try {
     const res = await params.fetchImpl(url, {
       method: 'GET',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${params.apiKey}`,
         Accept: 'application/json',
@@ -284,10 +292,9 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     }
 
     const themeConfig = record.site.themeConfig;
-    const surface = getThemeTokenPreset(themeConfig.themeId).surface;
-    const primaryContrast = validateBrandColor(themeConfig.primaryColor, surface);
+    const primaryContrast = validateBrandColorForTheme(themeConfig.primaryColor, themeConfig.themeId);
     const accentContrast = themeConfig.accentColor
-      ? validateBrandColor(themeConfig.accentColor, surface)
+      ? validateBrandColorForTheme(themeConfig.accentColor, themeConfig.themeId)
       : null;
 
     const themes = listThemes().map(({ css: _css, ...meta }) => meta);
@@ -338,10 +345,9 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     }
 
     const validated = parsed.data;
-    const surface = getThemeTokenPreset(validated.themeId).surface;
 
-    // Server-side WCAG 2.1 AA contrast guardrail (>= 4.5:1)
-    const primaryReport = validateBrandColor(validated.primaryColor, surface);
+    // Server-side WCAG 2.1 AA contrast guardrail (>= 4.5:1 on both surface and surfaceAlt)
+    const primaryReport = validateBrandColorForTheme(validated.primaryColor, validated.themeId);
     if (!primaryReport.valid) {
       return c.json(
         {
@@ -356,7 +362,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     }
 
     const accentReport = validated.accentColor
-      ? validateBrandColor(validated.accentColor, surface)
+      ? validateBrandColorForTheme(validated.accentColor, validated.themeId)
       : null;
     if (accentReport && !accentReport.valid) {
       return c.json(
@@ -412,6 +418,126 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     });
   });
 
+  // 3b. PATCH /_admin/api/sites/:siteId/theme
+  router.patch('/_admin/api/sites/:siteId/theme', async (c) => {
+    const siteId = c.req.param('siteId');
+    const existing = await deps.store.findById(siteId);
+    if (!existing) {
+      return c.json({ error: 'Site not found' }, 404);
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON request body' }, 400);
+    }
+
+    const parsed = ThemePatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'Invalid theme configuration',
+          issues: parsed.error.issues.map((i) => ({
+            path: i.path.join('.'),
+            message: i.message,
+          })),
+        },
+        422,
+      );
+    }
+
+    const validated = parsed.data;
+    const current = existing.site.themeConfig;
+    const hasAccentColorField =
+      typeof rawBody === 'object' && rawBody !== null && 'accentColor' in rawBody;
+
+    const nextThemeId = validated.themeId ?? current.themeId;
+    const nextPrimaryColor = validated.primaryColor ?? current.primaryColor;
+    const nextAccentColor = hasAccentColorField ? validated.accentColor : current.accentColor;
+
+    // Server-side WCAG 2.1 AA contrast guardrail (>= 4.5:1 on both surface and surfaceAlt)
+    const primaryReport = validateBrandColorForTheme(nextPrimaryColor, nextThemeId);
+    if (!primaryReport.valid) {
+      return c.json(
+        {
+          error:
+            primaryReport.message ??
+            'Primary colour fails WCAG 2.1 AA contrast (minimum 4.5:1 required)',
+          field: 'primaryColor',
+          contrast: primaryReport,
+        },
+        422,
+      );
+    }
+
+    const accentReport = nextAccentColor
+      ? validateBrandColorForTheme(nextAccentColor, nextThemeId)
+      : null;
+    if (accentReport && !accentReport.valid) {
+      return c.json(
+        {
+          error:
+            accentReport.message ??
+            'Accent colour fails WCAG 2.1 AA contrast (minimum 4.5:1 required)',
+          field: 'accentColor',
+          contrast: accentReport,
+        },
+        422,
+      );
+    }
+
+    const nextDonateCtaLabel =
+      validated.donateCtaLabel !== undefined ? validated.donateCtaLabel : current.donateCtaLabel;
+    const nextShowGiftAidBadge =
+      validated.showGiftAidBadge !== undefined
+        ? validated.showGiftAidBadge
+        : current.showGiftAidBadge;
+    const nextHeaderWordmark =
+      validated.headerWordmark !== undefined ? validated.headerWordmark : current.headerWordmark;
+    const nextFooterNote =
+      validated.footerNote !== undefined ? validated.footerNote : current.footerNote;
+    const nextNavItems =
+      validated.navItems !== undefined ? validated.navItems : current.navItems;
+
+    const nextThemeConfig: SiteThemeConfig = {
+      themeId: nextThemeId,
+      primaryColor: nextPrimaryColor,
+      ...(nextAccentColor ? { accentColor: nextAccentColor } : {}),
+      showDonateCta: validated.showDonateCta ?? current.showDonateCta,
+      ...(nextDonateCtaLabel !== undefined ? { donateCtaLabel: nextDonateCtaLabel } : {}),
+      ...(nextShowGiftAidBadge !== undefined ? { showGiftAidBadge: nextShowGiftAidBadge } : {}),
+      ...(nextHeaderWordmark !== undefined ? { headerWordmark: nextHeaderWordmark } : {}),
+      ...(nextFooterNote !== undefined ? { footerNote: nextFooterNote } : {}),
+      enabledSections: {
+        ...current.enabledSections,
+        ...(validated.enabledSections ?? {}),
+      },
+      ...(nextNavItems !== undefined ? { navItems: nextNavItems } : {}),
+    };
+
+    const updatedSite = await deps.store.updateSiteThemeConfig(siteId, nextThemeConfig);
+    if (!updatedSite) {
+      return c.json({ error: 'Site not found' }, 404);
+    }
+
+    const updatedRecord: ResolvedSiteRecord = {
+      ...existing,
+      site: updatedSite,
+    };
+    evictCacheForRecord(updatedRecord);
+
+    return c.json({
+      site: serializeSite(updatedRecord),
+      themeConfig: nextThemeConfig,
+      resolvedTokens: resolveThemeTokens(nextThemeConfig),
+      contrast: {
+        primary: primaryReport,
+        accent: accentReport,
+      },
+    });
+  });
+
   // 4. PUT /_admin/api/sites/:siteId/keys
   router.put('/_admin/api/sites/:siteId/keys', async (c) => {
     const siteId = c.req.param('siteId');
@@ -442,7 +568,31 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     }
 
     const { deliveryKey, previewKey, kistBaseUrl } = parsed.data;
-    const effectiveBaseUrl = kistBaseUrl ?? existing.site.kistBaseUrl;
+    const normalizedNewBaseUrl = kistBaseUrl ? kistBaseUrl.replace(/\/+$/, '') : undefined;
+    const normalizedExistingBaseUrl = existing.site.kistBaseUrl.replace(/\/+$/, '');
+
+    if (normalizedNewBaseUrl) {
+      if (!isSafeKistBaseUrl(normalizedNewBaseUrl, { isProduction: deps.isProduction })) {
+        return c.json(
+          {
+            error: 'Unsafe or disallowed kistBaseUrl',
+            field: 'kistBaseUrl',
+          },
+          400,
+        );
+      }
+      if (normalizedNewBaseUrl !== normalizedExistingBaseUrl && !deliveryKey) {
+        return c.json(
+          {
+            error: 'A new deliveryKey must be provided when changing kistBaseUrl',
+            field: 'deliveryKey',
+          },
+          400,
+        );
+      }
+    }
+
+    const effectiveBaseUrl = normalizedNewBaseUrl ?? normalizedExistingBaseUrl;
 
     // Live pre-flight checks BEFORE encrypting or persisting
     if (deliveryKey) {
@@ -481,38 +631,8 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       }
     }
 
-    if (kistBaseUrl && !deliveryKey && !previewKey) {
-      let existingDeliveryKey: string;
-      try {
-        existingDeliveryKey = deps.cipher.decrypt(existing.site.kistDeliveryKeyEnc);
-      } catch {
-        return c.json(
-          {
-            error: 'Unable to decrypt existing delivery key to verify new Kist base URL',
-            field: 'kistBaseUrl',
-          },
-          422,
-        );
-      }
-      const check = await preflightKistKey({
-        baseUrl: effectiveBaseUrl,
-        spaceSlug: existing.site.kistSpaceSlug,
-        apiKey: existingDeliveryKey,
-        fetchImpl,
-      });
-      if (!check.ok) {
-        return c.json(
-          {
-            error: `Kist base URL pre-flight check failed: ${check.message ?? 'unknown error'}`,
-            field: 'kistBaseUrl',
-          },
-          422,
-        );
-      }
-    }
-
     const updatedSite = await deps.store.updateSiteKistKeys(siteId, {
-      ...(kistBaseUrl ? { kistBaseUrl } : {}),
+      ...(normalizedNewBaseUrl ? { kistBaseUrl: normalizedNewBaseUrl } : {}),
       ...(deliveryKey ? { kistDeliveryKeyEnc: deps.cipher.encrypt(deliveryKey) } : {}),
       ...(previewKey ? { kistPreviewKeyEnc: deps.cipher.encrypt(previewKey) } : {}),
     });
@@ -626,7 +746,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       created = await deps.store.createCustomDomain({
         siteId,
         hostname: normalized,
-        isCanonical: false,
+        isCanonical: parsed.data.isCanonical ?? false,
         status: registration.status,
         cloudflareHostnameId: registration.providerHostnameId,
         sslStatus: registration.sslStatus,
@@ -663,6 +783,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
 
     return c.json(
       {
+        ...created,
         domain: created,
         instructions,
         volunteerEmail,
@@ -688,6 +809,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     const summary = await pollDomainVerification({
       hostname: domain.hostname,
       expectedCnameTarget: deps.fallbackOrigin,
+      acceptedCnameTargets: [`${existing.site.subdomain}.${deps.subdomainSuffix}`],
       expectedTxtName: domain.verificationTxtName,
       expectedTxtValue: domain.verificationTxtValue,
       providerHostnameId: domain.cloudflareHostnameId,
@@ -718,9 +840,13 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
 
     evictCacheForRecord(existing, [domain.hostname]);
 
+    const finalDomain = updatedDomain ?? domain;
     return c.json({
-      domain: updatedDomain ?? domain,
+      domain: finalDomain,
       verification: summary,
+      status: finalDomain.status,
+      cnameValid: summary.dns.cnameValid,
+      txtValid: summary.dns.txtValid,
     });
   });
 

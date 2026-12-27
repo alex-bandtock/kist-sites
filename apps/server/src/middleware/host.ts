@@ -72,16 +72,26 @@ export interface HostVariables {
   tenant: ResolvedSiteRecord | null;
 }
 
-export function createHostResolutionMiddleware(deps: {
+export interface HostMiddlewareOptions {
   controlHost: string;
   subdomainSuffix: string;
   store: SiteStore;
   tenantCache: TtlLruCache<string, ResolvedSiteRecord | null>;
-}): MiddlewareHandler<{ Variables: HostVariables }> {
+  isProduction?: boolean;
+  trustForwardedHost?: boolean;
+}
+
+export function createHostResolutionMiddleware(
+  deps: HostMiddlewareOptions,
+): MiddlewareHandler<{ Variables: HostVariables }> {
   const controlHost = deps.controlHost.toLowerCase();
+  const isProduction = Boolean(deps.isProduction);
+  const trustForwardedHost = deps.trustForwardedHost ?? !isProduction;
 
   return async (c, next) => {
-    const rawHost = c.req.header('x-forwarded-host') ?? c.req.header('host');
+    const rawHost = trustForwardedHost
+      ? (c.req.header('x-forwarded-host') ?? c.req.header('host'))
+      : c.req.header('host');
     const host = normalizeHost(rawHost);
 
     if (!host) {
@@ -90,9 +100,11 @@ export function createHostResolutionMiddleware(deps: {
 
     c.set('resolvedHost', host);
 
-    if (host === controlHost || host === 'localhost' || host === '127.0.0.1') {
-      // Allow control plane routes (health, webhooks) on control host / localhost
-      // If localhost has an explicit X-Kist-Site-Host override in dev, we still keep strict host matching
+    const isLocalDevControlHost =
+      !isProduction && (host === 'localhost' || host === '127.0.0.1');
+
+    if (host === controlHost || isLocalDevControlHost) {
+      // Allow control plane routes (health, webhooks, admin) on control host (and localhost in non-prod)
       c.set('isControlPlane', true);
       c.set('tenant', null);
       return next();

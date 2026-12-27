@@ -2,6 +2,7 @@ import type { ChangeEvent } from 'react';
 import {
   THEME_SURFACES,
   validateBrandColor,
+  type ColorContrastReport,
   type ThemeId,
 } from '../contrast';
 import type {
@@ -10,6 +11,32 @@ import type {
   SiteThemeConfig,
   ThemeMeta,
 } from '../types';
+
+const THEME_ALT_SURFACES: Record<ThemeId, string> = {
+  cairn: '#F1ECE4',
+  civic: '#F3F4F6',
+  beacon: '#F5F7FA',
+};
+
+function validateBrandColorOnThemeSurfaces(
+  hex: string,
+  themeId: ThemeId,
+): ColorContrastReport {
+  const surface = THEME_SURFACES[themeId] ?? '#FAF8F5';
+  const surfaceAlt = THEME_ALT_SURFACES[themeId] ?? '#F1ECE4';
+  const surfaceReport = validateBrandColor(hex, surface);
+  if (!surfaceReport.valid) return surfaceReport;
+
+  const altReport = validateBrandColor(hex, surfaceAlt);
+  if (!altReport.valid) {
+    return {
+      ...altReport,
+      message: `Contrast ratio ${altReport.ratioOnSurface.toFixed(2)}:1 against secondary surface (${surfaceAlt}) fails WCAG 2.1 AA (minimum 4.5:1 required). Please choose a darker shade.`,
+    };
+  }
+
+  return altReport.ratioOnSurface < surfaceReport.ratioOnSurface ? altReport : surfaceReport;
+}
 
 const DEFAULT_THEMES: ThemeMeta[] = [
   {
@@ -85,10 +112,11 @@ export function ThemeAndBrandPanel({
 }: ThemeAndBrandPanelProps) {
   const themeOptions = themes.length > 0 ? themes : DEFAULT_THEMES;
   const surface = THEME_SURFACES[draft.themeId] ?? '#FAF8F5';
-  const primaryReport = validateBrandColor(draft.primaryColor, surface);
+  const surfaceAlt = THEME_ALT_SURFACES[draft.themeId] ?? '#F1ECE4';
+  const primaryReport = validateBrandColorOnThemeSurfaces(draft.primaryColor, draft.themeId);
   const accentReport =
     draft.accentColor && draft.accentColor.trim().length > 0
-      ? validateBrandColor(draft.accentColor, surface)
+      ? validateBrandColorOnThemeSurfaces(draft.accentColor, draft.themeId)
       : null;
 
   const contrastBlocked =
@@ -201,8 +229,8 @@ export function ThemeAndBrandPanel({
           2. Brand colours (WCAG 2.1 AA enforced)
         </h2>
         <p className="ks-help">
-          Checked live against the {draft.themeId} background surface ({surface}). Minimum 4.5:1
-          contrast is required to save.
+          Checked live against the {draft.themeId} primary ({surface}) and secondary ({surfaceAlt})
+          surfaces. Minimum 4.5:1 contrast is required on both to save.
         </p>
 
         <div className="ks-colour-row">

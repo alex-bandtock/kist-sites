@@ -39,6 +39,18 @@ function formatUkDate(iso: string | undefined): string {
   });
 }
 
+function formatPhone(raw: unknown): { display: string; tel: string } | null {
+  if (raw === null || raw === undefined) return null;
+  const str =
+    typeof raw === 'string'
+      ? raw.trim()
+      : typeof raw === 'number' && Number.isFinite(raw)
+        ? String(raw)
+        : '';
+  if (!str) return null;
+  return { display: str, tel: str.replace(/\s+/g, '') };
+}
+
 export function HomePage(props: {
   org: OrgProfileFields | null;
   services: KistEntry<SupportServiceFields>[];
@@ -86,8 +98,15 @@ export function HomePage(props: {
             {appeals.slice(0, 3).map((item) => {
               const f = item.fields;
               const pct =
-                f.targetAmountGbp && f.raisedAmountGbp
-                  ? Math.min(100, Math.round((f.raisedAmountGbp / f.targetAmountGbp) * 100))
+                typeof f.targetAmountGbp === 'number' &&
+                Number.isFinite(f.targetAmountGbp) &&
+                f.targetAmountGbp > 0 &&
+                typeof f.raisedAmountGbp === 'number' &&
+                Number.isFinite(f.raisedAmountGbp)
+                  ? Math.max(
+                      0,
+                      Math.min(100, Math.round((f.raisedAmountGbp / f.targetAmountGbp) * 100)),
+                    )
                   : null;
               return (
                 <article key={item.sys.id} class="ks-card">
@@ -247,12 +266,15 @@ export function ServiceDetailPage({ service }: { service: KistEntry<SupportServi
             <dd>{f.eligibility}</dd>
           </div>
         ) : null}
-        {f.contactPhone ? (
-          <div>
-            <dt><strong>Telephone</strong></dt>
-            <dd><a href={`tel:${f.contactPhone.replace(/\s+/g, '')}`}>{f.contactPhone}</a></dd>
-          </div>
-        ) : null}
+        {(() => {
+          const phone = formatPhone(f.contactPhone);
+          return phone ? (
+            <div>
+              <dt><strong>Telephone</strong></dt>
+              <dd><a href={`tel:${phone.tel}`}>{phone.display}</a></dd>
+            </div>
+          ) : null;
+        })()}
         {f.contactEmail ? (
           <div>
             <dt><strong>Email</strong></dt>
@@ -536,12 +558,15 @@ export function ContactPage({ org }: { org: OrgProfileFields | null }) {
             {org.postcode ? `, ${org.postcode}` : ''}
           </p>
         ) : null}
-        {org?.phone ? (
-          <p>
-            <strong>Telephone:</strong>{' '}
-            <a href={`tel:${org.phone.replace(/\s+/g, '')}`}>{org.phone}</a>
-          </p>
-        ) : null}
+        {(() => {
+          const phone = formatPhone(org?.phone);
+          return phone ? (
+            <p>
+              <strong>Telephone:</strong>{' '}
+              <a href={`tel:${phone.tel}`}>{phone.display}</a>
+            </p>
+          ) : null;
+        })()}
         {org?.email ? (
           <p>
             <strong>Email:</strong> <a href={`mailto:${org.email}`}>{org.email}</a>

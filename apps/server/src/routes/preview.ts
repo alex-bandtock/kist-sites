@@ -4,14 +4,30 @@ import { verifyPreviewToken } from '../crypto/secrets.js';
 import type { HostVariables } from '../middleware/host.js';
 import { PREVIEW_COOKIE_NAME } from '../middleware/preview.js';
 
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+
 function sanitizeRedirectPath(raw: string | undefined): string {
-  if (!raw) return '/';
+  if (!raw || CONTROL_CHARS_RE.test(raw)) return '/';
   const trimmed = raw.trim();
-  // Strict relative path only (prevent open redirects)
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+  // Strict relative path only (prevent open redirects, HTAB bypasses, and CRLF header injection)
+  if (
+    !trimmed ||
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    CONTROL_CHARS_RE.test(trimmed)
+  ) {
     return '/';
   }
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed, 'https://placeholder.invalid');
+    if (parsed.origin !== 'https://placeholder.invalid' || !parsed.pathname.startsWith('/')) {
+      return '/';
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '/';
+  }
 }
 
 export function createPreviewRoutes(deps: {

@@ -38,7 +38,11 @@ import {
   type SecurityVariables,
 } from './middleware/security.js';
 import { createAdminRoutes } from './routes/admin.js';
-import { createAuthRoutes, type EmailSender } from './routes/auth.js';
+import {
+  createAuthRoutes,
+  type EmailSender,
+  type MagicLinkEmailAuthorizer,
+} from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createMediaProxyRoutes } from './routes/media.js';
 import { createPreviewRoutes } from './routes/preview.js';
@@ -52,6 +56,7 @@ export interface AppRateLimitOptions {
   auth?: Partial<Omit<RateLimitConfig, 'bucket'>>;
   preview?: Partial<Omit<RateLimitConfig, 'bucket'>>;
   provision?: Partial<Omit<RateLimitConfig, 'bucket'>>;
+  adminApi?: Partial<Omit<RateLimitConfig, 'bucket'>>;
 }
 
 export interface CreateAppDeps {
@@ -59,11 +64,14 @@ export interface CreateAppDeps {
   subdomainSuffix: string;
   previewSigningSecret: string;
   isProduction: boolean;
+  trustForwardedHost?: boolean;
+  trustCloudflareHeader?: boolean;
   store: SiteStore;
   authStore?: AuthStore;
   ssoSecret?: string;
   provisioningSecret?: string;
   emailSender?: EmailSender;
+  isAuthorizedMagicLinkEmail?: MagicLinkEmailAuthorizer;
   authNowMs?: () => number;
   cipher: SecretCipher;
   purger: CachePurger;
@@ -244,12 +252,15 @@ export function createApp(deps: CreateAppDeps) {
   const adminAuthMiddleware =
     deps.adminAuthMiddleware ?? createAdminAuthMiddleware({ authStore, siteStore: deps.store });
 
+  const defaultTrustCf = deps.trustCloudflareHeader;
+
   const webhooksRateLimiter = createRateLimitMiddleware({
     bucket: 'webhooks',
     capacity: deps.rateLimit?.webhooks?.capacity ?? 60,
     refillPerSecond: deps.rateLimit?.webhooks?.refillPerSecond ?? 2,
     nowMs: deps.rateLimit?.webhooks?.nowMs,
     maxEntries: deps.rateLimit?.webhooks?.maxEntries,
+    trustCloudflareHeader: deps.rateLimit?.webhooks?.trustCloudflareHeader ?? defaultTrustCf,
   });
 
   const authRateLimiter = createRateLimitMiddleware({
@@ -258,6 +269,7 @@ export function createApp(deps: CreateAppDeps) {
     refillPerSecond: deps.rateLimit?.auth?.refillPerSecond ?? 0.5,
     nowMs: deps.rateLimit?.auth?.nowMs,
     maxEntries: deps.rateLimit?.auth?.maxEntries,
+    trustCloudflareHeader: deps.rateLimit?.auth?.trustCloudflareHeader ?? defaultTrustCf,
   });
 
   const previewRateLimiter = createRateLimitMiddleware({
@@ -266,6 +278,7 @@ export function createApp(deps: CreateAppDeps) {
     refillPerSecond: deps.rateLimit?.preview?.refillPerSecond ?? 1,
     nowMs: deps.rateLimit?.preview?.nowMs,
     maxEntries: deps.rateLimit?.preview?.maxEntries,
+    trustCloudflareHeader: deps.rateLimit?.preview?.trustCloudflareHeader ?? defaultTrustCf,
   });
 
   const provisionRateLimiter = createRateLimitMiddleware({
@@ -274,6 +287,25 @@ export function createApp(deps: CreateAppDeps) {
     refillPerSecond: deps.rateLimit?.provision?.refillPerSecond ?? 0.5,
     nowMs: deps.rateLimit?.provision?.nowMs,
     maxEntries: deps.rateLimit?.provision?.maxEntries,
+    trustCloudflareHeader: deps.rateLimit?.provision?.trustCloudflareHeader ?? defaultTrustCf,
+  });
+
+  const adminApiRateLimiter = createRateLimitMiddleware({
+    bucket: 'adminApi',
+    capacity: deps.rateLimit?.adminApi?.capacity ?? 120,
+    refillPerSecond: deps.rateLimit?.adminApi?.refillPerSecond ?? 2,
+    nowMs: deps.rateLimit?.adminApi?.nowMs,
+    maxEntries: deps.rateLimit?.adminApi?.maxEntries,
+    trustCloudflareHeader: deps.rateLimit?.adminApi?.trustCloudflareHeader ?? defaultTrustCf,
+  });
+
+  // Enforce sandboxed CSP on /_media/* responses after global security headers middleware unwinds
+  app.use('/_media/*', async (c, next) => {
+    await next();
+    if (c.res.status === 200 || c.res.status === 304) {
+      c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+      c.header('X-Content-Type-Options', 'nosniff');
+    }
   });
 
   // Global security headers (CSP nonce, HSTS, nosniff, Referrer-Policy)
@@ -303,6 +335,8 @@ export function createApp(deps: CreateAppDeps) {
       subdomainSuffix: deps.subdomainSuffix,
       store: deps.store,
       tenantCache,
+      isProduction: deps.isProduction,
+      trustForwardedHost: deps.trustForwardedHost,
     }),
   );
   app.use('*', createPreviewMiddleware({ previewSigningSecret: deps.previewSigningSecret }));
@@ -331,6 +365,7 @@ export function createApp(deps: CreateAppDeps) {
       siteStore: deps.store,
       authStore,
       emailSender: deps.emailSender,
+      isAuthorizedMagicLinkEmail: deps.isAuthorizedMagicLinkEmail,
       nowMs: deps.authNowMs,
     }),
   );
@@ -341,6 +376,7 @@ export function createApp(deps: CreateAppDeps) {
     '/',
     createProvisionRoutes({
       subdomainSuffix: deps.subdomainSuffix,
+      isProduction: deps.isProduction,
       provisioningSecret: deps.provisioningSecret,
       siteStore: deps.store,
       cipher: deps.cipher,
@@ -350,11 +386,13 @@ export function createApp(deps: CreateAppDeps) {
   );
 
   // Control-plane Admin REST API & Same-Origin Live Preview (before static SPA & public routes)
+  app.use('/_admin/api/*', adminApiRateLimiter);
   app.route(
     '/',
     createAdminRoutes({
       controlHost: deps.controlHost,
       subdomainSuffix: deps.subdomainSuffix,
+      isProduction: deps.isProduction,
       previewSigningSecret: deps.previewSigningSecret,
       fallbackOrigin,
       store: deps.store,
