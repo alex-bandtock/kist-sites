@@ -1,5 +1,11 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
+import {
+  KIST_SITES_APPLE_TOUCH_ICON_PNG,
+  KIST_SITES_FAVICON_ICO,
+  KIST_SITES_FAVICON_PNG_32,
+  KIST_SITES_FAVICON_SVG,
+} from '../assets/favicons.js';
 import { hashOpaqueToken } from '../crypto/secrets.js';
 import type { AuthStore } from '../db/index.js';
 import { ADMIN_SESSION_COOKIE_NAME } from '../middleware/auth.js';
@@ -1484,8 +1490,15 @@ export function renderLandingHtml(params: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#164436" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141917" media="(prefers-color-scheme: dark)" />
   <title>Kist Sites — Accessible Websites &amp; All-in-One Editor for UK Charities</title>
   <meta name="description" content="Launch and edit a WCAG 2.1 AA/AAA charity website backed by Kist CMS. Hosted in London (europe-west2) with shared sign-in, visual page building, and UK charity blueprints." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
   <style nonce="${safeNonce}">${LANDING_CSS}</style>
 </head>
 <body>
@@ -1793,6 +1806,35 @@ export function createLandingRoutes(deps: LandingRoutesDeps) {
 
     c.header('Cache-Control', 'private, no-store');
     return c.html(html, 200);
+  });
+
+  // Control-plane companion favicons (tenant charity hosts fall through to public routes)
+  router.get('/favicon.svg', (c, next) => {
+    if (!c.get('isControlPlane')) return next();
+    c.header('Content-Type', 'image/svg+xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(KIST_SITES_FAVICON_SVG, 200);
+  });
+
+  router.get('/favicon.ico', (c, next) => {
+    if (!c.get('isControlPlane')) return next();
+    c.header('Content-Type', 'image/x-icon');
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(new Uint8Array(KIST_SITES_FAVICON_ICO), 200);
+  });
+
+  router.get('/favicon-32x32.png', (c, next) => {
+    if (!c.get('isControlPlane')) return next();
+    c.header('Content-Type', 'image/png');
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(new Uint8Array(KIST_SITES_FAVICON_PNG_32), 200);
+  });
+
+  router.get('/apple-touch-icon.png', (c, next) => {
+    if (!c.get('isControlPlane')) return next();
+    c.header('Content-Type', 'image/png');
+    c.header('Cache-Control', 'public, max-age=3600');
+    return c.body(new Uint8Array(KIST_SITES_APPLE_TOUCH_ICON_PNG), 200);
   });
 
   return router;

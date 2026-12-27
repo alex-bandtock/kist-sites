@@ -764,6 +764,55 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
     expect(authHtml).toContain('Sign out');
   });
 
+  it('serves companion favicons on control-plane routes without intercepting tenant /favicon.ico', async () => {
+    const { app } = buildFixture();
+
+    const landingRes = await app.request(`https://${CONTROL_HOST}/`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(landingRes.status).toBe(200);
+    const html = await landingRes.text();
+    expect(html).toContain('href="/favicon.svg"');
+    expect(html).toContain('href="/favicon.ico"');
+    expect(html).toContain('href="/favicon-32x32.png"');
+    expect(html).toContain('href="/apple-touch-icon.png"');
+
+    const svgRes = await app.request(`https://${CONTROL_HOST}/favicon.svg`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get('content-type')).toContain('image/svg+xml');
+    const svgText = await svgRes.text();
+    expect(svgText).toContain('aria-label="Kist Sites"');
+
+    const icoRes = await app.request(`https://${CONTROL_HOST}/favicon.ico`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(icoRes.status).toBe(200);
+    expect(icoRes.headers.get('content-type')).toContain('image/x-icon');
+    expect((await icoRes.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    const png32Res = await app.request(`https://${CONTROL_HOST}/favicon-32x32.png`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(png32Res.status).toBe(200);
+    expect(png32Res.headers.get('content-type')).toContain('image/png');
+    expect((await png32Res.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    const touchRes = await app.request(`https://${CONTROL_HOST}/apple-touch-icon.png`, {
+      headers: { Host: CONTROL_HOST },
+    });
+    expect(touchRes.status).toBe(200);
+    expect(touchRes.headers.get('content-type')).toContain('image/png');
+    expect((await touchRes.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    // Tenant host must fall through to public charity /favicon.ico handler, not control-plane icon
+    const tenantIcoRes = await app.request('https://forth-pantry.sites.kistcms.uk/favicon.ico', {
+      headers: { Host: 'forth-pantry.sites.kistcms.uk' },
+    });
+    expect(tenantIcoRes.headers.get('content-type') ?? '').not.toContain('image/x-icon');
+  });
+
   it('initiates OAuth-style login via GET /auth/login and enforces matching state cookie on /auth/handoff', async () => {
     const { app } = buildFixture();
 
