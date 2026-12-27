@@ -398,12 +398,7 @@ export function App() {
           )}
 
           {cmsEditorUrl && (
-            <a
-              className="ks-btn-cms-editor"
-              href={cmsEditorUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a className="ks-btn-cms-editor" href={cmsEditorUrl}>
               Edit Content in Kist CMS
             </a>
           )}

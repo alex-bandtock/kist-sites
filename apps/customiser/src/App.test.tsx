@@ -551,8 +551,7 @@ describe('Site Customiser SPA', () => {
     expect(cmsBtn.getAttribute('href')).toBe(
       `${MOCK_SITE_DETAIL.site.kistBaseUrl.replace(/\/+$/, '')}/entries?space=${encodeURIComponent(MOCK_SITE_DETAIL.site.kistSpaceSlug)}`,
     );
-    expect(cmsBtn.getAttribute('target')).toBe('_blank');
-    expect(cmsBtn.getAttribute('rel')).toContain('noopener');
+    expect(cmsBtn.getAttribute('target')).toBeNull();
   });
 
   it('shows Convert to page only on the default Homepage row in Pages and converts it to a standard page', async () => {
