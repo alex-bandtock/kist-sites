@@ -459,8 +459,6 @@ export function App() {
                 siteId={selectedSiteId}
                 locale={locale}
                 defaultLocale={detail.site.defaultLocale || 'en-GB'}
-                hasHomePage={hasHomePage}
-                onConvertedHomepage={handleConvertedHomepage}
                 onContentMutated={handleContentMutated}
               />
             )}

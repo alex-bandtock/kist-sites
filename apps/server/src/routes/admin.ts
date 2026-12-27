@@ -28,6 +28,7 @@ import { HomePage } from '../themes/cairn/pages.js';
 import { parseHexColor } from '../themes/contrast.js';
 import { listThemes } from '../themes/registry.js';
 import { resolveThemeTokens, validateBrandColorForTheme } from '../themes/tokens.js';
+import { proxyKistAsset } from './media.js';
 
 type AppVariables = HostVariables & PreviewVariables & SecurityVariables & AdminAuthVariables;
 
@@ -1252,7 +1253,28 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       children: bodyNode,
     });
 
-    return c.html(htmlNode);
+    const previewMediaPrefix = `/_admin/preview/${encodeURIComponent(siteId)}/_media/`;
+    const rewrittenHtml = String(htmlNode).replaceAll('="/_media/', `="${previewMediaPrefix}`);
+    return c.html(rewrittenHtml);
+  });
+
+  // 9. Authenticated same-origin media proxy for editor thumbnails & live preview iframe
+  router.get('/_admin/preview/:siteId/_media/:assetId', async (c) => {
+    const siteId = c.req.param('siteId');
+    if (siteId.includes('\0')) {
+      return c.text('Invalid site ID', 400);
+    }
+    const existing = await deps.store.findById(siteId);
+    if (!existing) {
+      return c.text('Site not found', 404);
+    }
+    return proxyKistAsset(c, {
+      kistBaseUrl: existing.site.kistBaseUrl,
+      kistSpaceSlug: existing.site.kistSpaceSlug,
+      assetId: c.req.param('assetId'),
+      fetchImpl: deps.fetchImpl,
+      cacheControl: 'private, max-age=300',
+    });
   });
 
   return router;

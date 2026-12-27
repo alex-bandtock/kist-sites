@@ -321,19 +321,9 @@ export function PageBuilderPanel({
         <div className="ks-section-head">
           <h2>Pages</h2>
           <div className="ks-inline-actions">
-            {!hasHomePage && (
-              <button
-                type="button"
-                className="ks-btn-secondary"
-                disabled={converting}
-                onClick={() => void handleConvertHomepage()}
-              >
-                {converting ? 'Converting…' : 'Convert to page'}
-              </button>
-            )}
             <button
               type="button"
-              className="ks-btn-primary"
+              className="ks-btn ks-btn-primary"
               onClick={() => {
                 setIsNew(true);
                 setSelected(null);
@@ -349,12 +339,29 @@ export function PageBuilderPanel({
 
         {loading ? (
           <p className="ks-muted">Loading pages…</p>
-        ) : pages.length === 0 ? (
-          <p className="ks-help">
-            No custom pages yet. Click <strong>Convert to page</strong> to turn the default homepage into an editable page, or create a new page above.
-          </p>
         ) : (
           <ul className="ks-entry-list">
+            {!hasHomePage && (
+              <li className="ks-entry-item">
+                <span>
+                  <strong>Homepage</strong>{' '}
+                  <span className="ks-muted ks-xs">
+                    / · Auto-populated default
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="ks-btn ks-btn-secondary ks-btn-small"
+                  disabled={converting}
+                  onClick={() => void handleConvertHomepage()}
+                >
+                  {converting ? 'Converting…' : 'Convert to page'}
+                </button>
+              </li>
+            )}
+            {pages.length === 0 && hasHomePage && (
+              <li className="ks-help">No custom pages yet. Create a new page above.</li>
+            )}
             {pages.map((p) => {
               const pSlug = p.slug || String(p.fields?.slug ?? '');
               const pTitle = readLocStr(p.fields ?? {}, 'title', locale) || readLocStr(p.fields ?? {}, 'title', defaultLocale) || pSlug;

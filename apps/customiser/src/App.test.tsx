@@ -555,12 +555,19 @@ describe('Site Customiser SPA', () => {
     expect(cmsBtn.getAttribute('rel')).toContain('noopener');
   });
 
-  it('loads Charity Profile, saves updates, and converts homepage to a standard page', async () => {
+  it('shows Convert to page only on the default Homepage row in Pages and converts it to a standard page', async () => {
     const { fetchMock } = setupMockFetch();
     render(<App />);
 
+    // Charity Profile no longer shows Convert to page
     const profileTab = await screen.findByRole('tab', { name: 'Charity Profile' });
     fireEvent.click(profileTab);
+    expect(screen.queryByRole('button', { name: 'Convert to page' })).toBeNull();
+
+    // Pages tab shows it strictly on the default Homepage (/) row
+    const pagesTab = screen.getByRole('tab', { name: 'Pages' });
+    fireEvent.click(pagesTab);
+    expect(await screen.findByText(/Auto-populated default/i)).toBeTruthy();
 
     const convertBtn = await screen.findByRole('button', { name: 'Convert to page' });
     fireEvent.click(convertBtn);
@@ -574,7 +581,7 @@ describe('Site Customiser SPA', () => {
       expect(convertCall).toBeTruthy();
     });
 
-    // Switches to Pages tab showing the converted homepage
+    // Switches into editing the converted homepage
     expect(await screen.findByText(/Editing: Homepage \(\/\)/i)).toBeTruthy();
   });
 

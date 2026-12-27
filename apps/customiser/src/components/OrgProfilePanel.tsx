@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   bootstrapCmsBlueprints,
-  convertHomepageToPage,
   createCmsEntry,
   listCmsEntries,
   publishCmsEntry,
@@ -15,8 +14,6 @@ export interface OrgProfilePanelProps {
   siteId: string;
   locale: string;
   defaultLocale: string;
-  hasHomePage: boolean;
-  onConvertedHomepage: (homeEntry: CmsEntryDto) => void;
   onContentMutated: () => void;
 }
 
@@ -53,14 +50,11 @@ export function OrgProfilePanel({
   siteId,
   locale,
   defaultLocale,
-  hasHomePage,
-  onConvertedHomepage,
   onContentMutated,
 }: OrgProfilePanelProps) {
   const [entry, setEntry] = useState<CmsEntryDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [converting, setConverting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [logoPickerOpen, setLogoPickerOpen] = useState(false);
@@ -210,47 +204,12 @@ export function OrgProfilePanel({
     }
   }
 
-  async function handleConvertHomepage() {
-    setConverting(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const res = await convertHomepageToPage(siteId);
-      setStatus('Homepage converted to an editable page at "/".');
-      onConvertedHomepage(res.entry);
-      onContentMutated();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to convert homepage');
-    } finally {
-      setConverting(false);
-    }
-  }
-
   if (loading) {
     return <section className="ks-card"><p className="ks-muted">Loading charity profile from Kist CMS…</p></section>;
   }
 
   return (
     <div className="ks-panel-stack">
-      {!hasHomePage && (
-        <section className="ks-card ks-callout-card">
-          <div>
-            <h2>Homepage Layout</h2>
-            <p className="ks-help">
-              Your site currently uses the automatic charity homepage. Convert it to a standard block-built page to reorder, add, or customise sections visually at <code>/</code>.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="ks-btn-secondary"
-            disabled={converting}
-            onClick={() => void handleConvertHomepage()}
-          >
-            {converting ? 'Converting…' : 'Convert to page'}
-          </button>
-        </section>
-      )}
-
       <section className="ks-card">
         <div className="ks-section-head">
           <h2>Charity Profile ({locale})</h2>

@@ -302,8 +302,15 @@ export function createApp(deps: CreateAppDeps) {
     trustCloudflareHeader: deps.rateLimit?.adminApi?.trustCloudflareHeader ?? defaultTrustCf,
   });
 
-  // Enforce sandboxed CSP on /_media/* responses after global security headers middleware unwinds
+  // Enforce sandboxed CSP on /_media/* and /_admin/preview/:siteId/_media/* responses after global security headers middleware unwinds
   app.use('/_media/*', async (c, next) => {
+    await next();
+    if (c.res.status === 200 || c.res.status === 304) {
+      c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+      c.header('X-Content-Type-Options', 'nosniff');
+    }
+  });
+  app.use('/_admin/preview/:siteId/_media/*', async (c, next) => {
     await next();
     if (c.res.status === 200 || c.res.status === 304) {
       c.header('Content-Security-Policy', "sandbox; default-src 'none'");

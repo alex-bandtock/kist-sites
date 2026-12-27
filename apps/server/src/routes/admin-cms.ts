@@ -365,6 +365,33 @@ export function createAdminCmsRoutes(deps: AdminCmsRoutesDeps) {
     },
   );
 
+  function rewriteAssetUrl(siteId: string, item: unknown): unknown {
+    if (!item || typeof item !== 'object') return item;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id === 'string' && rec.id.length > 0) {
+      return {
+        ...rec,
+        url: `/_admin/preview/${encodeURIComponent(siteId)}/_media/${encodeURIComponent(rec.id)}`,
+      };
+    }
+    return item;
+  }
+
+  function rewriteAssetsPayload(siteId: string, data: unknown): unknown {
+    if (!data || typeof data !== 'object') return data;
+    const obj = data as Record<string, unknown>;
+    if (Array.isArray(obj.items)) {
+      return { ...obj, items: obj.items.map((item) => rewriteAssetUrl(siteId, item)) };
+    }
+    if (obj.asset && typeof obj.asset === 'object') {
+      return { ...obj, asset: rewriteAssetUrl(siteId, obj.asset) };
+    }
+    if (typeof obj.id === 'string' && obj.id.length > 0) {
+      return rewriteAssetUrl(siteId, obj);
+    }
+    return data;
+  }
+
   // GET /_admin/api/sites/:siteId/cms/assets
   router.get('/_admin/api/sites/:siteId/cms/assets', async (c) => {
     const resolved = await resolveSiteAndProxy(c);
@@ -376,7 +403,7 @@ export function createAdminCmsRoutes(deps: AdminCmsRoutesDeps) {
       limit: c.req.query('limit'),
       skip: c.req.query('skip'),
     });
-    return toJsonResponse(c, res.status, res.data);
+    return toJsonResponse(c, res.status, rewriteAssetsPayload(resolved.record.site.id, res.data));
   });
 
   // POST /_admin/api/sites/:siteId/cms/assets
@@ -401,7 +428,7 @@ export function createAdminCmsRoutes(deps: AdminCmsRoutesDeps) {
     }
 
     const res = await resolved.proxy.uploadAsset(form);
-    return toJsonResponse(c, res.status, res.data);
+    return toJsonResponse(c, res.status, rewriteAssetsPayload(resolved.record.site.id, res.data));
   });
 
   // PATCH /_admin/api/sites/:siteId/cms/assets/:assetId
@@ -417,7 +444,7 @@ export function createAdminCmsRoutes(deps: AdminCmsRoutesDeps) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
     const res = await resolved.proxy.updateAsset(idCheck.data, body);
-    return toJsonResponse(c, res.status, res.data);
+    return toJsonResponse(c, res.status, rewriteAssetsPayload(resolved.record.site.id, res.data));
   });
 
   // DELETE /_admin/api/sites/:siteId/cms/assets/:assetId

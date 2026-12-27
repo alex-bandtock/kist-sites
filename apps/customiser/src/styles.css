@@ -407,18 +407,37 @@ body {
   gap: 0.4rem;
 }
 
-.ks-btn {
-  padding: 0.55rem 0.95rem;
+.ks-btn,
+.ks-btn-primary,
+.ks-btn-secondary,
+.ks-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.9rem;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, filter 0.15s ease;
 }
 
-.ks-btn:disabled {
+.ks-btn:hover:not(:disabled) {
+  background: #f3f4f6;
+  border-color: #bfc6d0;
+}
+
+.ks-btn:disabled,
+.ks-btn-primary:disabled,
+.ks-btn-secondary:disabled,
+.ks-btn-danger:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -429,13 +448,32 @@ body {
   border-color: var(--brand);
 }
 
+.ks-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
 .ks-btn-secondary {
   background: #f3f4f6;
+  color: var(--ink);
+  border-color: var(--border);
+}
+
+.ks-btn-secondary:hover:not(:disabled) {
+  background: #e5e7eb;
+  border-color: #bfc6d0;
 }
 
 .ks-btn-danger {
+  background: var(--surface);
   color: var(--danger);
   border-color: #fecaca;
+}
+
+.ks-btn-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: #fca5a5;
 }
 
 .ks-btn-small {

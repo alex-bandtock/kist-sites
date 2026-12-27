@@ -92,6 +92,14 @@ function makeFixture(opts: { role?: 'editor' | 'admin' | 'super_admin' } = {}) {
         fields: {
           name: 'Forth Community Pantry',
           tagline: preview ? 'Draft Tagline' : 'Live Tagline',
+          logo: {
+            sys: { id: 'asset-logo-1' },
+            url: '/api/media/forth-pantry/asset-logo-1',
+            altText: 'Pantry logo',
+            mimeType: 'image/png',
+            width: 120,
+            height: 120,
+          },
         },
       }),
       getServices: async () => [],
@@ -159,6 +167,28 @@ function makeFixture(opts: { role?: 'editor' | 'admin' | 'super_admin' } = {}) {
         JSON.stringify({ entry: { id: 'entry-home-1', slug: 'home', status: 'published' } }),
         { status: 200 },
       );
+    }
+    if (url.endsWith('/assets')) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'asset-logo-1',
+              filename: 'logo.png',
+              mimeType: 'image/png',
+              url: '/api/media/forth-pantry/asset-logo-1',
+            },
+          ],
+          total: 1,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/api/media/forth-pantry/asset-logo-1')) {
+      return new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
     }
     if (url.endsWith('/content-types')) {
       return new Response(JSON.stringify({ items: [{ apiId: 'org_profile', name: 'Org' }] }), { status: 200 });
@@ -284,4 +314,44 @@ describe('All-in-One Editor CMS proxy, RBAC & convert-homepage', () => {
     expect(pubRes.status).toBe(200);
     expect(await pubRes.text()).toContain('Live Tagline');
   });
+
+  it('rewrites asset and preview media URLs through /_admin/preview/:siteId/_media/:assetId with tenant isolation', async () => {
+    const { app, siteA, siteB, mintSession } = makeFixture();
+    const cookie = await mintSession('editor');
+
+    // Asset listing rewrites relative Kist CMS URL to same-origin authenticated proxy
+    const assetsRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/api/sites/${siteA.site.id}/cms/assets`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(assetsRes.status).toBe(200);
+    const assetsJson = (await assetsRes.json()) as { items: Array<{ url: string }> };
+    expect(assetsJson.items[0]?.url).toBe(`/_admin/preview/${siteA.site.id}/_media/asset-logo-1`);
+
+    // Preview HTML rewrites /_media/ image src to /_admin/preview/:siteId/_media/
+    const previewRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/preview/${siteA.site.id}?path=/&mode=published`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(previewRes.status).toBe(200);
+    const html = await previewRes.text();
+    expect(html).toContain(`src="/_admin/preview/${siteA.site.id}/_media/asset-logo-1?w=240`);
+
+    // Authenticated proxy serves PNG bytes with sandbox CSP
+    const mediaRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/preview/${siteA.site.id}/_media/asset-logo-1`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(mediaRes.status).toBe(200);
+    expect(mediaRes.headers.get('content-type')).toBe('image/png');
+    expect(mediaRes.headers.get('content-security-policy')).toContain("sandbox; default-src 'none'");
+
+    // Cross-tenant media proxy access rejected with 403
+    const crossRes = await app.request(
+      `https://${CONTROL_HOST}/_admin/preview/${siteB.site.id}/_media/asset-logo-1`,
+      { headers: { Host: CONTROL_HOST, Cookie: cookie } },
+    );
+    expect(crossRes.status).toBe(403);
+  });
 });
+
