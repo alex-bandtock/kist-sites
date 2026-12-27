@@ -1,18 +1,36 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getSiteDetail, listSites, saveSiteTheme } from './api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getAuthMe, getSiteDetail, listCmsEntries, listSites, saveSiteTheme } from './api';
+import { ContentCollectionsPanel } from './components/ContentCollectionsPanel';
 import { DomainWizardPanel } from './components/DomainWizardPanel';
+import { MediaLibraryPanel } from './components/MediaLibraryPanel';
+import { OrgProfilePanel } from './components/OrgProfilePanel';
+import { PageBuilderPanel } from './components/PageBuilderPanel';
 import { ThemeAndBrandPanel } from './components/ThemeAndBrandPanel';
 import type {
+  AuthSessionDto,
+  CmsEntryDto,
   CustomDomainDto,
   SanitizedSiteDto,
   SiteDetailResponse,
   SiteThemeConfig,
 } from './types';
 
-type ActiveTab = 'appearance' | 'domains';
+type ActiveTab = 'profile' | 'pages' | 'content' | 'media' | 'appearance' | 'domains';
 type PreviewViewport = 'desktop' | 'mobile';
+type PreviewMode = 'draft' | 'published';
 
-export function buildPreviewUrl(siteId: string, draft: SiteThemeConfig): string {
+export interface PreviewUrlOptions {
+  path?: string;
+  locale?: string;
+  mode?: PreviewMode;
+  nonce?: number;
+}
+
+export function buildPreviewUrl(
+  siteId: string,
+  draft: SiteThemeConfig,
+  opts: PreviewUrlOptions = {},
+): string {
   const qs = new URLSearchParams();
   qs.set('themeId', draft.themeId);
   if (/^#[0-9a-fA-F]{6}$/.test(draft.primaryColor)) {
@@ -36,6 +54,18 @@ export function buildPreviewUrl(siteId: string, draft: SiteThemeConfig): string 
   if (draft.footerNote !== undefined) {
     qs.set('footerNote', draft.footerNote ?? '');
   }
+  if (opts.path) {
+    qs.set('path', opts.path.startsWith('/') ? opts.path : `/${opts.path}`);
+  }
+  if (opts.locale) {
+    qs.set('locale', opts.locale);
+  }
+  if (opts.mode) {
+    qs.set('mode', opts.mode);
+  }
+  if (opts.nonce && opts.nonce > 0) {
+    qs.set('v', String(opts.nonce));
+  }
   return `/_admin/preview/${encodeURIComponent(siteId)}?${qs.toString()}`;
 }
 
@@ -57,12 +87,20 @@ export function buildKistCmsEditorUrl(
 }
 
 export function App() {
+  const [auth, setAuth] = useState<AuthSessionDto | null>(null);
+  const [canManageDesign, setCanManageDesign] = useState(true);
   const [sites, setSites] = useState<SanitizedSiteDto[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SiteDetailResponse | null>(null);
   const [draft, setDraft] = useState<SiteThemeConfig | null>(null);
   const [domains, setDomains] = useState<CustomDomainDto[]>([]);
   const [activeTab, setActiveTab] = useState<ActiveTab>('appearance');
+  const [locale, setLocale] = useState<string>('en-GB');
+  const [previewPath, setPreviewPath] = useState<string>('/');
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('draft');
+  const [previewNonce, setPreviewNonce] = useState<number>(0);
+  const [hasHomePage, setHasHomePage] = useState<boolean>(false);
+  const [initialPageSlug, setInitialPageSlug] = useState<string | null>(null);
   const [viewport, setViewport] = useState<PreviewViewport>('desktop');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,9 +113,20 @@ export function App() {
     setLoading(true);
     setLoadError(null);
 
-    listSites()
-      .then((res) => {
+    Promise.all([
+      listSites(),
+      getAuthMe().catch(() => null),
+    ])
+      .then(([res, me]) => {
         if (cancelled) return;
+        if (me) {
+          setAuth(me);
+          const allowedDesign = Boolean(me.canManageDesign);
+          setCanManageDesign(allowedDesign);
+          if (!allowedDesign) {
+            setActiveTab('profile');
+          }
+        }
         setSites(res.sites);
         if (res.sites.length > 0) {
           const params = new URLSearchParams(window.location.search);
@@ -110,6 +159,7 @@ export function App() {
     setLoadError(null);
     setSaveStatus(null);
     setSaveError(null);
+    setInitialPageSlug(null);
 
     getSiteDetail(selectedSiteId)
       .then((res) => {
@@ -117,12 +167,26 @@ export function App() {
         setDetail(res);
         setDraft(res.themeConfig);
         setDomains(res.customDomains);
+        setLocale(res.site.defaultLocale || 'en-GB');
+        setPreviewPath('/');
         setLoading(false);
       })
       .catch((err) => {
         if (cancelled) return;
         setLoadError(err instanceof Error ? err.message : 'Failed to load site details');
         setLoading(false);
+      });
+
+    // Check whether a custom page with slug "home" exists (best-effort)
+    listCmsEntries(selectedSiteId, { contentType: 'page', limit: 50 })
+      .then((res) => {
+        if (cancelled) return;
+        const found = (res.items ?? []).some((e) => e.slug === 'home');
+        setHasHomePage(found);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHasHomePage(false);
       });
 
     return () => {
@@ -132,13 +196,30 @@ export function App() {
 
   const previewUrl = useMemo(() => {
     if (!selectedSiteId || !draft) return '';
-    return buildPreviewUrl(selectedSiteId, draft);
-  }, [selectedSiteId, draft]);
+    return buildPreviewUrl(selectedSiteId, draft, {
+      path: previewPath,
+      locale,
+      mode: previewMode,
+      nonce: previewNonce,
+    });
+  }, [selectedSiteId, draft, previewPath, locale, previewMode, previewNonce]);
 
   const cmsEditorUrl = useMemo(
     () => buildKistCmsEditorUrl(detail?.site.kistBaseUrl, detail?.site.kistSpaceSlug),
     [detail?.site.kistBaseUrl, detail?.site.kistSpaceSlug],
   );
+
+  const handleContentMutated = useCallback(() => {
+    setPreviewNonce((n) => n + 1);
+  }, []);
+
+  const handleConvertedHomepage = useCallback((_homeEntry: CmsEntryDto) => {
+    setHasHomePage(true);
+    setInitialPageSlug('home');
+    setPreviewPath('/');
+    setActiveTab('pages');
+    setPreviewNonce((n) => n + 1);
+  }, []);
 
   async function handleSaveTheme() {
     if (!selectedSiteId || !draft) return;
@@ -149,6 +230,7 @@ export function App() {
       const res = await saveSiteTheme(selectedSiteId, draft);
       setDraft(res.themeConfig);
       setSaveStatus('Appearance saved and published.');
+      setPreviewNonce((n) => n + 1);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save appearance');
     } finally {
@@ -174,11 +256,15 @@ export function App() {
     });
   }
 
+  const enabledLocales = detail?.site.enabledLocales?.length
+    ? detail.site.enabledLocales
+    : [detail?.site.defaultLocale || 'en-GB'];
+
   return (
     <div className="ks-shell">
       <header className="ks-topbar">
         <div className="ks-topbar-brand">
-          <h1>Kist Sites Customiser</h1>
+          <h1>Kist Sites Editor</h1>
           {detail && (
             <span className="ks-topbar-host">
               Live at{' '}
@@ -191,9 +277,31 @@ export function App() {
               </a>
             </span>
           )}
+          {auth && (
+            <span className="ks-pill" aria-label="Signed-in role">
+              {auth.role.replace('_', ' ')}
+            </span>
+          )}
         </div>
 
         <div className="ks-topbar-actions">
+          {detail && enabledLocales.length > 1 && (
+            <div className="ks-site-switcher">
+              <label htmlFor="locale-selector">Language</label>
+              <select
+                id="locale-selector"
+                value={locale}
+                onChange={(e) => setLocale(e.target.value)}
+              >
+                {enabledLocales.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {cmsEditorUrl && (
             <a
               className="ks-btn-cms-editor"
@@ -237,28 +345,113 @@ export function App() {
       ) : (
         <main className="ks-workspace">
           <div className="ks-controls-pane">
-            <nav className="ks-tabs" aria-label="Customiser sections" role="tablist">
+            <nav className="ks-tabs" aria-label="Editor sections" role="tablist">
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === 'appearance'}
-                className={`ks-tab ${activeTab === 'appearance' ? 'ks-tab-active' : ''}`}
-                onClick={() => setActiveTab('appearance')}
+                aria-selected={activeTab === 'profile'}
+                className={`ks-tab ${activeTab === 'profile' ? 'ks-tab-active' : ''}`}
+                onClick={() => setActiveTab('profile')}
               >
-                Appearance &amp; Brand
+                Charity Profile
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === 'domains'}
-                className={`ks-tab ${activeTab === 'domains' ? 'ks-tab-active' : ''}`}
-                onClick={() => setActiveTab('domains')}
+                aria-selected={activeTab === 'pages'}
+                className={`ks-tab ${activeTab === 'pages' ? 'ks-tab-active' : ''}`}
+                onClick={() => {
+                  setActiveTab('pages');
+                  setInitialPageSlug(null);
+                }}
               >
-                Custom Domains ({domains.length})
+                Pages
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'content'}
+                className={`ks-tab ${activeTab === 'content' ? 'ks-tab-active' : ''}`}
+                onClick={() => setActiveTab('content')}
+              >
+                Content
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'media'}
+                className={`ks-tab ${activeTab === 'media' ? 'ks-tab-active' : ''}`}
+                onClick={() => setActiveTab('media')}
+              >
+                Media
+              </button>
+              {canManageDesign && (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'appearance'}
+                    className={`ks-tab ${activeTab === 'appearance' ? 'ks-tab-active' : ''}`}
+                    onClick={() => setActiveTab('appearance')}
+                  >
+                    Appearance &amp; Brand
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'domains'}
+                    className={`ks-tab ${activeTab === 'domains' ? 'ks-tab-active' : ''}`}
+                    onClick={() => setActiveTab('domains')}
+                  >
+                    Custom Domains ({domains.length})
+                  </button>
+                </>
+              )}
             </nav>
 
-            {activeTab === 'appearance' ? (
+            {activeTab === 'profile' && (
+              <OrgProfilePanel
+                siteId={selectedSiteId}
+                locale={locale}
+                defaultLocale={detail.site.defaultLocale || 'en-GB'}
+                hasHomePage={hasHomePage}
+                onConvertedHomepage={handleConvertedHomepage}
+                onContentMutated={handleContentMutated}
+              />
+            )}
+
+            {activeTab === 'pages' && (
+              <PageBuilderPanel
+                siteId={selectedSiteId}
+                locale={locale}
+                defaultLocale={detail.site.defaultLocale || 'en-GB'}
+                initialSelectSlug={initialPageSlug}
+                onSelectPreviewPath={setPreviewPath}
+                onHomePagePresenceChanged={setHasHomePage}
+                onContentMutated={handleContentMutated}
+              />
+            )}
+
+            {activeTab === 'content' && (
+              <ContentCollectionsPanel
+                siteId={selectedSiteId}
+                locale={locale}
+                defaultLocale={detail.site.defaultLocale || 'en-GB'}
+                onSelectPreviewPath={setPreviewPath}
+                onContentMutated={handleContentMutated}
+              />
+            )}
+
+            {activeTab === 'media' && (
+              <MediaLibraryPanel
+                siteId={selectedSiteId}
+                locale={locale}
+                canDelete={canManageDesign}
+                onContentMutated={handleContentMutated}
+              />
+            )}
+
+            {activeTab === 'appearance' && canManageDesign && (
               <ThemeAndBrandPanel
                 draft={draft}
                 themes={detail.themes}
@@ -272,7 +465,9 @@ export function App() {
                 }}
                 onSave={handleSaveTheme}
               />
-            ) : (
+            )}
+
+            {activeTab === 'domains' && canManageDesign && (
               <DomainWizardPanel
                 siteId={selectedSiteId}
                 charityName={draft.headerWordmark || detail.site.subdomain}
@@ -286,24 +481,49 @@ export function App() {
 
           <aside className="ks-preview-pane" aria-label="Live site preview">
             <div className="ks-preview-toolbar">
-              <span className="ks-preview-title">Live preview</span>
-              <div className="ks-viewport-group" role="group" aria-label="Preview viewport">
-                <button
-                  type="button"
-                  className={`ks-btn ks-btn-small ${viewport === 'desktop' ? 'ks-btn-primary' : ''}`}
-                  aria-pressed={viewport === 'desktop'}
-                  onClick={() => setViewport('desktop')}
-                >
-                  Desktop
-                </button>
-                <button
-                  type="button"
-                  className={`ks-btn ks-btn-small ${viewport === 'mobile' ? 'ks-btn-primary' : ''}`}
-                  aria-pressed={viewport === 'mobile'}
-                  onClick={() => setViewport('mobile')}
-                >
-                  Mobile
-                </button>
+              <div className="ks-preview-meta">
+                <span className="ks-preview-title">Live preview</span>
+                <code className="ks-preview-path" aria-label="Preview path">
+                  {previewPath}
+                </code>
+              </div>
+              <div className="ks-preview-controls">
+                <div className="ks-viewport-group" role="group" aria-label="Preview mode">
+                  <button
+                    type="button"
+                    className={`ks-btn ks-btn-small ${previewMode === 'draft' ? 'ks-btn-primary' : ''}`}
+                    aria-pressed={previewMode === 'draft'}
+                    onClick={() => setPreviewMode('draft')}
+                  >
+                    Draft
+                  </button>
+                  <button
+                    type="button"
+                    className={`ks-btn ks-btn-small ${previewMode === 'published' ? 'ks-btn-primary' : ''}`}
+                    aria-pressed={previewMode === 'published'}
+                    onClick={() => setPreviewMode('published')}
+                  >
+                    Published
+                  </button>
+                </div>
+                <div className="ks-viewport-group" role="group" aria-label="Preview viewport">
+                  <button
+                    type="button"
+                    className={`ks-btn ks-btn-small ${viewport === 'desktop' ? 'ks-btn-primary' : ''}`}
+                    aria-pressed={viewport === 'desktop'}
+                    onClick={() => setViewport('desktop')}
+                  >
+                    Desktop
+                  </button>
+                  <button
+                    type="button"
+                    className={`ks-btn ks-btn-small ${viewport === 'mobile' ? 'ks-btn-primary' : ''}`}
+                    aria-pressed={viewport === 'mobile'}
+                    onClick={() => setViewport('mobile')}
+                  >
+                    Mobile
+                  </button>
+                </div>
               </div>
             </div>
             <div className={`ks-preview-frame-wrap ks-preview-${viewport}`}>
@@ -319,3 +539,4 @@ export function App() {
     </div>
   );
 }
+

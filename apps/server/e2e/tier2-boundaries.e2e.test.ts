@@ -303,7 +303,40 @@ describe('Tier 2 — Boundary, Security, Accessibility & Adversarial Cases', () 
       const { request } = await createE2EApp();
       const now = Math.floor(Date.now() / 1000);
 
-      for (const role of ['editor', 'reviewer']) {
+      // Charity editors are allowed into Kist Sites for content editing,
+      // while reviewer/viewer roles remain rejected with 403.
+      const editorToken = signSsoHandoffToken({
+        payload: {
+          userId: 'usr-editor',
+          email: 'editor@forthpantry.org.uk',
+          spaceId: 'sp-forth',
+          spaceSlug: 'forth-pantry',
+          role: 'editor',
+          iat: now,
+          exp: now + 60,
+          jti: crypto.randomUUID(),
+        },
+      });
+      const editorRes = await request(`/auth/handoff?token=${encodeURIComponent(editorToken)}`, {
+        host: CONTROL_HOST,
+      });
+      expect(editorRes.status, 'SSO role "editor" should be allowed with 302').toBe(302);
+      const editorCookie = editorRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const sitesRes = await request('/_admin/api/sites', {
+        host: CONTROL_HOST,
+        headers: { cookie: editorCookie },
+      });
+      const sitesJson = (await sitesRes.json()) as { sites: Array<{ id: string }> };
+      const siteId = sitesJson.sites[0]?.id;
+      const themeAttempt = await request(`/_admin/api/sites/${siteId}/theme`, {
+        host: CONTROL_HOST,
+        method: 'PUT',
+        headers: { cookie: editorCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ themeId: 'civic', primaryColor: '#1B4D3E', showDonateCta: true }),
+      });
+      expect(themeAttempt.status, 'editor must be blocked from theme updates with 403').toBe(403);
+
+      for (const role of ['reviewer', 'viewer']) {
         const token = signSsoHandoffToken({
           payload: {
             userId: `usr-${role}`,

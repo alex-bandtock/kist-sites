@@ -112,14 +112,14 @@ body {
 
 .ks-workspace {
   display: grid;
-  grid-template-columns: minmax(360px, 560px) 1fr;
+  grid-template-columns: minmax(380px, 640px) 1fr;
   gap: 1.25rem;
   padding: 1.25rem 1.5rem;
   flex: 1;
   align-items: start;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1080px) {
   .ks-workspace {
     grid-template-columns: 1fr;
   }
@@ -127,7 +127,8 @@ body {
 
 .ks-tabs {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   margin-bottom: 1rem;
 }
 
@@ -614,3 +615,429 @@ body {
   text-align: center;
   color: var(--muted);
 }
+
+/* Preview toolbar metadata & controls */
+.ks-preview-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ks-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ks-preview-path {
+  font-size: 0.8rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  background: #e5e7eb;
+  color: var(--ink);
+}
+
+.ks-preview-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+/* High-visibility keyboard focus */
+.ks-tab:focus-visible,
+.ks-btn:focus-visible,
+.ks-subtab:focus-visible,
+.ks-rte-btn:focus-visible,
+.ks-entry-item:focus-visible,
+.ks-media-tile:focus-visible,
+.ks-field input:focus-visible,
+.ks-field textarea:focus-visible,
+.ks-field select:focus-visible {
+  outline: 3px solid #ffdd00;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ink);
+}
+
+/* Alerts & shared layout utilities */
+.ks-alert-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border: 1px solid #bbf7d0;
+}
+
+.ks-callout-card {
+  background: #f2f7f5;
+  border-color: #9ec5b6;
+}
+
+.ks-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+}
+
+.ks-section-head h2,
+.ks-section-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ks-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ks-row-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .ks-row-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ks-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ks-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.ks-muted {
+  color: var(--muted);
+}
+
+.ks-xs {
+  font-size: 0.78rem;
+}
+
+.ks-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.75rem 0;
+}
+
+.ks-file-pill {
+  display: inline-block;
+  font-size: 0.8rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  word-break: break-all;
+}
+
+/* Sub-tabs (Content Collections) */
+.ks-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ks-subtab {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.ks-subtab-active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+/* Entry lists & status pills */
+.ks-entry-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ks-entry-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ks-entry-item:hover {
+  background: #f9fafb;
+}
+
+.ks-entry-item-active {
+  border-color: var(--brand);
+  background: #f2f7f5;
+  font-weight: 600;
+}
+
+.ks-status-published {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border: 1px solid #bbf7d0;
+}
+
+.ks-status-draft {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid #fde68a;
+}
+
+.ks-status-archived {
+  background: #f3f4f6;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* Page builder blocks */
+.ks-block-card {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--brand);
+  border-radius: 6px;
+  padding: 0.85rem;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* Revision history */
+.ks-revisions-box {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.75rem;
+  background: #f9fafb;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ks-revision-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.ks-revision-row:first-of-type {
+  border-top: 0;
+}
+
+/* TipTap v2 Rich Text Editor */
+.ks-rte-wrapper {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ks-rte-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: #f9fafb;
+}
+
+.ks-rte-btn {
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ks-rte-btn-active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+.ks-rte-surface {
+  padding: 0.65rem 0.75rem;
+  min-height: 120px;
+}
+
+.ks-rte-surface .ProseMirror {
+  outline: none;
+  min-height: 100px;
+}
+
+.ks-rte-surface .ProseMirror p {
+  margin: 0 0 0.6rem;
+}
+
+.ks-rte-surface .ProseMirror h2 {
+  font-size: 1.2rem;
+  margin: 0.75rem 0 0.4rem;
+}
+
+.ks-rte-surface .ProseMirror h3 {
+  font-size: 1.05rem;
+  margin: 0.6rem 0 0.3rem;
+}
+
+.ks-rte-surface .ProseMirror ul,
+.ks-rte-surface .ProseMirror ol {
+  padding-left: 1.25rem;
+  margin: 0 0 0.6rem;
+}
+
+.ks-rte-surface .ProseMirror a {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+/* Media library & picker modal */
+.ks-upload-box {
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 0.85rem;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.ks-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 0.75rem;
+}
+
+.ks-media-card,
+.ks-media-tile {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  color: var(--ink);
+  font: inherit;
+}
+
+.ks-media-tile {
+  cursor: pointer;
+}
+
+.ks-media-tile:hover {
+  border-color: var(--brand);
+  background: #f2f7f5;
+}
+
+.ks-media-thumb {
+  height: 110px;
+  background: #f3f4f6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ks-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ks-media-body {
+  padding: 0.55rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.ks-media-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.ks-media-alt {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.ks-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(17, 24, 39, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.ks-modal {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+}
+
+.ks-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ks-modal-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+

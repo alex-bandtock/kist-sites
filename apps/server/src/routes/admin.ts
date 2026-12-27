@@ -259,6 +259,26 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     c.header('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   });
 
+  // Design, API keys, and Custom Domain mutations are restricted to admin / super_admin
+  const requireDesignAdmin: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {
+    const session = c.get('adminSession');
+    if (session && session.role === 'editor') {
+      return c.json(
+        { error: 'Forbidden: only space administrators can manage design, API keys, or custom domains' },
+        403,
+      );
+    }
+    return next();
+  };
+
+  router.put('/_admin/api/sites/:siteId/theme', requireDesignAdmin);
+  router.patch('/_admin/api/sites/:siteId/theme', requireDesignAdmin);
+  router.put('/_admin/api/sites/:siteId/keys', requireDesignAdmin);
+  router.post('/_admin/api/sites/:siteId/domains', requireDesignAdmin);
+  router.post('/_admin/api/sites/:siteId/domains/:domainId/verify', requireDesignAdmin);
+  router.post('/_admin/api/sites/:siteId/domains/:domainId/canonical', requireDesignAdmin);
+  router.delete('/_admin/api/sites/:siteId/domains/:domainId', requireDesignAdmin);
+
   function evictCacheForRecord(record: ResolvedSiteRecord, extraHosts: string[] = []) {
     evictTenantCacheForSite(deps.tenantCache, {
       subdomain: record.site.subdomain,
@@ -1039,6 +1059,12 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     const qHeaderWordmark = c.req.query('headerWordmark');
     const qFooterNote = c.req.query('footerNote');
     const qLocale = c.req.query('locale');
+    const qPathRaw = c.req.query('path') ?? '/';
+    const qMode = c.req.query('mode') === 'published' ? 'published' : 'draft';
+    const previewPath =
+      qPathRaw.startsWith('/') && !qPathRaw.startsWith('//') && !qPathRaw.includes('\\')
+        ? qPathRaw.split('?')[0] || '/'
+        : '/';
 
     const draftThemeConfig: SiteThemeConfig = {
       ...baseTheme,
@@ -1084,35 +1110,128 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         ? qLocale
         : existing.site.defaultLocale;
 
-    let org = null;
-    let services: Awaited<ReturnType<ReturnType<ContentClientFactory>['getServices']>> = [];
-    let events: Awaited<ReturnType<ReturnType<ContentClientFactory>['getEvents']>> = [];
-    let news: Awaited<ReturnType<ReturnType<ContentClientFactory>['getNews']>> = [];
-    let appeals: Awaited<ReturnType<ReturnType<ContentClientFactory>['getAppeals']>> = [];
+    let org: import('../kist/blueprinted.js').OrgProfileFields | null = null;
+    let bodyNode: ReturnType<typeof HomePage> | null = null;
+    let pageTitle: string = draftThemeConfig.headerWordmark || ephemeralSite.subdomain;
 
     try {
-      const apiKey = deps.cipher.decrypt(existing.site.kistDeliveryKeyEnc);
+      const apiKey =
+        qMode === 'draft'
+          ? deps.cipher.decrypt(existing.site.kistPreviewKeyEnc)
+          : deps.cipher.decrypt(existing.site.kistDeliveryKeyEnc);
       const client = deps.createContentClient({
         baseUrl: existing.site.kistBaseUrl,
         space: existing.site.kistSpaceSlug,
         apiKey,
-        preview: false,
+        preview: qMode === 'draft',
         defaultLocale: existing.site.defaultLocale,
       });
-      const [orgEntry, svc, ev, nw, ap] = await Promise.all([
-        client.getOrgProfile(locale).catch(() => null),
-        client.getServices(locale, 3).catch(() => []),
-        client.getEvents(locale, 3).catch(() => []),
-        client.getNews(locale, 3).catch(() => []),
-        client.getAppeals(locale, 3).catch(() => []),
-      ]);
+
+      const orgEntry = await client.getOrgProfile(locale).catch(() => null);
       org = orgEntry?.fields ?? null;
-      services = svc;
-      events = ev;
-      news = nw;
-      appeals = ap;
+      pageTitle = org?.name || draftThemeConfig.headerWordmark || ephemeralSite.subdomain;
+
+      const { CustomPage } = await import('../blocks/renderer.js');
+      const {
+        AboutPage,
+        AppealsListPage,
+        ContactPage,
+        EventsListPage,
+        NewsListPage,
+        PoliciesPage,
+        ServicesListPage,
+        TeamPage,
+      } = await import('../themes/cairn/pages.js');
+
+      const renderBlockPage = async (slug: string) => {
+        const pageEntry = await client.getPageBySlug(locale, slug).catch(() => null);
+        if (!pageEntry) return null;
+        const [svc, ev, nw, ap, pol] = await Promise.all([
+          client.getServices(locale, 12).catch(() => []),
+          client.getEvents(locale, 12).catch(() => []),
+          client.getNews(locale, 12).catch(() => []),
+          client.getAppeals(locale, 12).catch(() => []),
+          client.getPolicies(locale).catch(() => []),
+        ]);
+        pageTitle = pageEntry.fields.title || pageTitle;
+        return CustomPage({
+          page: pageEntry,
+          data: {
+            org,
+            locale,
+            defaultLocale: ephemeralSite.defaultLocale,
+            services: svc,
+            events: ev,
+            news: nw,
+            appeals: ap,
+            policies: pol,
+          },
+        });
+      };
+
+      if (previewPath === '/') {
+        const homeOverride = await renderBlockPage('home');
+        if (homeOverride) {
+          bodyNode = homeOverride;
+        } else {
+          const [svc, ev, nw, ap] = await Promise.all([
+            client.getServices(locale, 3).catch(() => []),
+            client.getEvents(locale, 3).catch(() => []),
+            client.getNews(locale, 3).catch(() => []),
+            client.getAppeals(locale, 3).catch(() => []),
+          ]);
+          bodyNode = HomePage({
+            org,
+            services: svc,
+            events: ev,
+            news: nw,
+            appeals: ap,
+            locale,
+            defaultLocale: ephemeralSite.defaultLocale,
+          });
+        }
+      } else if (previewPath === '/services') {
+        const services = await client.getServices(locale).catch(() => []);
+        bodyNode = ServicesListPage({ services, locale, defaultLocale: ephemeralSite.defaultLocale });
+      } else if (previewPath === '/events') {
+        const events = await client.getEvents(locale).catch(() => []);
+        bodyNode = EventsListPage({ events, locale, defaultLocale: ephemeralSite.defaultLocale });
+      } else if (previewPath === '/news') {
+        const stories = await client.getNews(locale).catch(() => []);
+        bodyNode = NewsListPage({ stories, locale, defaultLocale: ephemeralSite.defaultLocale });
+      } else if (previewPath === '/appeals') {
+        const appeals = await client.getAppeals(locale).catch(() => []);
+        bodyNode = AppealsListPage({ appeals, locale, defaultLocale: ephemeralSite.defaultLocale });
+      } else if (previewPath === '/team') {
+        const members = await client.getTeam(locale).catch(() => []);
+        bodyNode = TeamPage({ members });
+      } else if (previewPath === '/policies') {
+        const policies = await client.getPolicies(locale).catch(() => []);
+        bodyNode = PoliciesPage({ policies });
+      } else if (previewPath === '/about') {
+        bodyNode = AboutPage({ org });
+      } else if (previewPath === '/contact') {
+        bodyNode = ContactPage({ org });
+      } else {
+        const slug = previewPath.slice(1).split('/')[0];
+        if (slug) {
+          bodyNode = await renderBlockPage(slug);
+        }
+      }
     } catch {
       // Graceful fallback: render preview shell with empty content if CMS is unreachable
+    }
+
+    if (!bodyNode) {
+      bodyNode = HomePage({
+        org,
+        services: [],
+        events: [],
+        news: [],
+        appeals: [],
+        locale,
+        defaultLocale: ephemeralSite.defaultLocale,
+      });
     }
 
     c.header('Cache-Control', 'private, no-store, no-cache, must-revalidate');
@@ -1124,21 +1243,13 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       site: ephemeralSite,
       org,
       locale,
-      currentPath: '/',
-      canonicalUrl: `https://${existing.canonicalHost}/`,
-      title: org?.name || draftThemeConfig.headerWordmark || ephemeralSite.subdomain,
+      currentPath: previewPath,
+      canonicalUrl: `https://${existing.canonicalHost}${previewPath}`,
+      title: String(pageTitle),
       description: org?.tagline,
       cspNonce: c.get('cspNonce'),
       isPreview: false,
-      children: HomePage({
-        org,
-        services,
-        events,
-        news,
-        appeals,
-        locale,
-        defaultLocale: ephemeralSite.defaultLocale,
-      }),
+      children: bodyNode,
     });
 
     return c.html(htmlNode);

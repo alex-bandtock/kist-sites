@@ -72,7 +72,7 @@ export interface CreateAdminSessionInput {
   siteId: string;
   userId: string;
   email: string;
-  role: 'admin' | 'super_admin';
+  role: 'editor' | 'admin' | 'super_admin';
   expiresAt: Date;
 }
 

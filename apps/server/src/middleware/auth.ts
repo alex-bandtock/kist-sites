@@ -5,11 +5,13 @@ import type { AuthStore, SiteStore } from '../db/index.js';
 
 export const ADMIN_SESSION_COOKIE_NAME = '__kist_admin_session';
 
+export type AdminRole = 'editor' | 'admin' | 'super_admin';
+
 export interface AdminSessionContext {
   sessionId: string;
   userId: string;
   email: string;
-  role: 'admin' | 'super_admin';
+  role: AdminRole;
   siteId: string;
   spaceSlug: string;
 }
@@ -58,8 +60,12 @@ export function createAdminAuthMiddleware(deps: {
     }
 
     const site = await deps.siteStore.findById(session.siteId);
-    const role: 'admin' | 'super_admin' =
-      session.role === 'super_admin' ? 'super_admin' : 'admin';
+    const role: AdminRole =
+      session.role === 'super_admin'
+        ? 'super_admin'
+        : session.role === 'editor'
+          ? 'editor'
+          : 'admin';
 
     const sessionContext: AdminSessionContext = {
       sessionId: session.id,

@@ -37,6 +37,7 @@ import {
   createSecurityHeadersMiddleware,
   type SecurityVariables,
 } from './middleware/security.js';
+import { createAdminCmsRoutes } from './routes/admin-cms.js';
 import { createAdminRoutes } from './routes/admin.js';
 import {
   createAuthRoutes,
@@ -403,6 +404,18 @@ export function createApp(deps: CreateAppDeps) {
       dnsResolver: deps.dnsResolver,
       fetchImpl: deps.fetchImpl,
       authMiddleware: adminAuthMiddleware,
+    }),
+  );
+
+  app.route(
+    '/',
+    createAdminCmsRoutes({
+      store: deps.store,
+      cipher: deps.cipher,
+      ssoSecret: deps.ssoSecret,
+      createContentClient,
+      authMiddleware: adminAuthMiddleware,
+      fetchImpl: deps.fetchImpl,
     }),
   );
 

@@ -29,7 +29,7 @@ export function createSecurityHeadersMiddleware(): MiddlewareHandler<{
     const csp = isAdminSpa
       ? [
           "default-src 'self'",
-          "img-src 'self' data:",
+          "img-src 'self' data: https:",
           "style-src 'self' 'unsafe-inline'",
           "script-src 'self'",
           "font-src 'self'",

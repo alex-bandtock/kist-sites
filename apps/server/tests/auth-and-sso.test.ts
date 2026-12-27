@@ -286,12 +286,14 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
       userId: 'user-42',
       email: 'trustee@forthpantry.org.uk',
       role: 'admin',
+      canManageDesign: true,
       siteId: siteA.id,
       spaceSlug: 'forth-pantry',
       session: {
         userId: 'user-42',
         email: 'trustee@forthpantry.org.uk',
         role: 'admin',
+        canManageDesign: true,
         siteId: siteA.id,
         spaceSlug: 'forth-pantry',
       },
@@ -371,7 +373,7 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
       ).status,
     ).toBe(401);
 
-    for (const disallowedRole of ['editor', 'reviewer']) {
+    for (const disallowedRole of ['reviewer', 'viewer']) {
       const roleToken = signKistSitesHandoffToken(
         {
           userId: 'u1',
@@ -391,6 +393,25 @@ describe('Phase 4B Auth, SSO Handoff, Magic Link & Session Middleware', () => {
       );
       expect(roleRes.status).toBe(403);
     }
+
+    const editorToken = signKistSitesHandoffToken(
+      {
+        userId: 'u1',
+        email: 'ed@b.org.uk',
+        spaceId: 's1',
+        spaceSlug: 'forth-pantry',
+        role: 'editor',
+        iat: nowSec,
+        exp: nowSec + 60,
+        jti: 'jti-editor-allowed',
+      },
+      TEST_SSO_SECRET,
+    );
+    const editorRes = await app.request(
+      `https://${CONTROL_HOST}/auth/handoff?token=${editorToken}`,
+      { headers: { Host: CONTROL_HOST } },
+    );
+    expect(editorRes.status).toBe(302);
 
     const unknownSpaceToken = signKistSitesHandoffToken(
       {

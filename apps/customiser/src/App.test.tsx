@@ -169,7 +169,51 @@ const MOCK_SITE_DETAIL: SiteDetailResponse = {
   registrars: [...MOCK_REGISTRARS],
 };
 
-function setupMockFetch() {
+function setupMockFetch(options: { role?: 'admin' | 'editor'; pages?: Array<Record<string, unknown>> } = {}) {
+  const role = options.role ?? 'admin';
+  const pagesStore: Array<Record<string, unknown>> = options.pages ? [...options.pages] : [];
+  const entriesStore: Array<Record<string, unknown>> = [
+    {
+      id: 'org-1',
+      contentType: 'org_profile',
+      slug: null,
+      status: 'published',
+      version: 1,
+      fields: {
+        name: { 'en-GB': 'Forth Community Pantry' },
+        mission: { 'en-GB': 'Tackling local food insecurity.' },
+        charityNumber: 'SC049999',
+        email: 'hello@forthpantry.org.uk',
+      },
+    },
+    {
+      id: 'svc-1',
+      contentType: 'support_service',
+      slug: 'community-food-hub',
+      status: 'published',
+      version: 1,
+      fields: {
+        title: { 'en-GB': 'Community Food Hub' },
+        summary: { 'en-GB': 'Fresh groceries every Tuesday and Friday.' },
+      },
+    },
+  ];
+  const assetsStore: Array<Record<string, unknown>> = [
+    {
+      id: 'asset-1',
+      filename: 'pantry-hero.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: 24000,
+      width: 1200,
+      height: 800,
+      url: 'https://kistcms.uk/api/media/forth-pantry/asset-1',
+      altText: { 'en-GB': 'Volunteers packing fresh produce boxes' },
+      isDecorative: false,
+      title: 'Pantry Volunteers',
+      description: null,
+    },
+  ];
+
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText },
@@ -178,18 +222,131 @@ function setupMockFetch() {
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
+    const method = (init?.method ?? 'GET').toUpperCase();
+
+    if (url === '/auth/me') {
+      return new Response(
+        JSON.stringify({
+          authenticated: true,
+          userId: 'user-1',
+          email: 'alex@forthpantry.org.uk',
+          role,
+          canManageDesign: role !== 'editor',
+          siteId: 'site-1',
+          spaceSlug: 'forth-pantry',
+        }),
+        { status: 200 },
+      );
+    }
     if (url === '/_admin/api/sites') {
       return new Response(JSON.stringify({ sites: [MOCK_SITE_DETAIL.site] }), { status: 200 });
     }
     if (url === '/_admin/api/sites/site-1') {
       return new Response(JSON.stringify(MOCK_SITE_DETAIL), { status: 200 });
     }
-    if (url === '/_admin/api/sites/site-1/theme' && init?.method === 'PUT') {
-      const body = JSON.parse(String(init.body));
+    if (url === '/_admin/api/sites/site-1/theme' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body));
       return new Response(
         JSON.stringify({ site: MOCK_SITE_DETAIL.site, themeConfig: body }),
         { status: 200 },
       );
+    }
+    if (url.startsWith('/_admin/api/sites/site-1/cms/convert-homepage') && method === 'POST') {
+      const existing = pagesStore.find((p) => p.slug === 'home');
+      const homeEntry = existing ?? {
+        id: 'page-home',
+        contentType: 'page',
+        slug: 'home',
+        status: 'published',
+        version: 1,
+        fields: {
+          title: { 'en-GB': 'Home' },
+          slug: 'home',
+          summary: { 'en-GB': 'Welcome to Forth Community Pantry' },
+          sections: {
+            'en-GB': [
+              {
+                type: 'hero',
+                heading: 'Forth Community Pantry',
+                intro: 'Tackling local food insecurity.',
+              },
+            ],
+          },
+          showInNav: false,
+        },
+      };
+      if (!existing) pagesStore.push(homeEntry);
+      return new Response(JSON.stringify({ entry: homeEntry, created: !existing }), { status: 200 });
+    }
+    if (url.startsWith('/_admin/api/sites/site-1/cms/entries') && method === 'GET') {
+      const parsed = new URL(url, 'https://sites.kistcms.uk');
+      if (parsed.pathname.endsWith('/revisions')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      const ct = parsed.searchParams.get('contentType');
+      const items = ct === 'page' ? pagesStore : entriesStore.filter((e) => !ct || e.contentType === ct);
+      return new Response(JSON.stringify({ items, total: items.length }), { status: 200 });
+    }
+    if (url === '/_admin/api/sites/site-1/cms/entries' && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as {
+        contentType: string;
+        slug?: string | null;
+        fields: Record<string, unknown>;
+      };
+      const created = {
+        id: `new-${Date.now()}`,
+        contentType: body.contentType,
+        slug: body.slug ?? null,
+        status: 'draft',
+        version: 1,
+        fields: body.fields,
+      };
+      if (body.contentType === 'page') pagesStore.push(created);
+      else entriesStore.push(created);
+      return new Response(JSON.stringify({ entry: created }), { status: 201 });
+    }
+    const patchMatch = url.match(/^\/_admin\/api\/sites\/site-1\/cms\/entries\/([^/]+)$/);
+    if (patchMatch && method === 'PATCH') {
+      const id = decodeURIComponent(patchMatch[1]!);
+      const body = JSON.parse(String(init?.body)) as { slug?: string | null; fields: Record<string, unknown> };
+      const target = [...pagesStore, ...entriesStore].find((e) => e.id === id);
+      if (target) {
+        target.fields = { ...(target.fields as Record<string, unknown>), ...body.fields };
+        if (body.slug !== undefined) target.slug = body.slug;
+        target.version = Number(target.version ?? 1) + 1;
+        return new Response(JSON.stringify({ entry: target }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ entry: { id, status: 'draft', version: 2, fields: body.fields } }), { status: 200 });
+    }
+    const pubMatch = url.match(/^\/_admin\/api\/sites\/site-1\/cms\/entries\/([^/]+)\/publish$/);
+    if (pubMatch && method === 'POST') {
+      const id = decodeURIComponent(pubMatch[1]!);
+      const target = [...pagesStore, ...entriesStore].find((e) => e.id === id);
+      if (target) {
+        target.status = 'published';
+        return new Response(JSON.stringify({ entry: target }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ entry: { id, status: 'published', version: 1, fields: {} } }), { status: 200 });
+    }
+    if (url.startsWith('/_admin/api/sites/site-1/cms/assets') && method === 'GET') {
+      return new Response(JSON.stringify({ items: assetsStore, total: assetsStore.length }), { status: 200 });
+    }
+    if (url === '/_admin/api/sites/site-1/cms/assets' && method === 'POST') {
+      const created = {
+        id: `asset-${Date.now()}`,
+        filename: 'new.png',
+        mimeType: 'image/png',
+        sizeBytes: 1200,
+        width: 400,
+        height: 400,
+        url: 'https://kistcms.uk/api/media/forth-pantry/new',
+        altText: { 'en-GB': 'Community garden beds' },
+        isDecorative: false,
+        title: 'Garden',
+        description: null,
+      };
+      assetsStore.push(created);
+      return new Response(JSON.stringify({ asset: created }), { status: 201 });
     }
     if (url.startsWith('/_admin/api/registrars?')) {
       return new Response(
@@ -231,7 +388,7 @@ function setupMockFetch() {
         { status: 200 },
       );
     }
-    if (url === '/_admin/api/sites/site-1/domains/dom-1/verify' && init?.method === 'POST') {
+    if (url === '/_admin/api/sites/site-1/domains/dom-1/verify' && method === 'POST') {
       return new Response(
         JSON.stringify({
           domain: {
@@ -252,7 +409,7 @@ function setupMockFetch() {
   });
 
   vi.stubGlobal('fetch', fetchMock);
-  return { fetchMock, writeText };
+  return { fetchMock, writeText, pagesStore, entriesStore };
 }
 
 describe('Site Customiser SPA', () => {
@@ -397,5 +554,131 @@ describe('Site Customiser SPA', () => {
     expect(cmsBtn.getAttribute('target')).toBe('_blank');
     expect(cmsBtn.getAttribute('rel')).toContain('noopener');
   });
+
+  it('loads Charity Profile, saves updates, and converts homepage to a standard page', async () => {
+    const { fetchMock } = setupMockFetch();
+    render(<App />);
+
+    const profileTab = await screen.findByRole('tab', { name: 'Charity Profile' });
+    fireEvent.click(profileTab);
+
+    const convertBtn = await screen.findByRole('button', { name: 'Convert to page' });
+    fireEvent.click(convertBtn);
+
+    await waitFor(() => {
+      const convertCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          url === '/_admin/api/sites/site-1/cms/convert-homepage' &&
+          (init?.method ?? 'GET').toUpperCase() === 'POST',
+      );
+      expect(convertCall).toBeTruthy();
+    });
+
+    // Switches to Pages tab showing the converted homepage
+    expect(await screen.findByText(/Editing: Homepage \(\/\)/i)).toBeTruthy();
+  });
+
+  it('allows adding a block in the Page Builder and updates preview path', async () => {
+    setupMockFetch({
+      pages: [
+        {
+          id: 'page-about',
+          contentType: 'page',
+          slug: 'about-us',
+          status: 'published',
+          version: 1,
+          fields: {
+            title: { 'en-GB': 'About Us' },
+            slug: 'about-us',
+            sections: { 'en-GB': [{ type: 'hero', heading: 'About Forth Pantry', intro: '' }] },
+          },
+        },
+      ],
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Pages' }));
+    const pageItem = await screen.findByRole('button', { name: /About Us/i });
+    fireEvent.click(pageItem);
+
+    expect(screen.getByLabelText('Preview path').textContent).toBe('/about-us');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add block' }));
+    const iframe = screen.getByTitle('Live site preview') as HTMLIFrameElement;
+    expect(iframe.src).toContain('path=%2Fabout-us');
+  });
+
+  it('creates and publishes an entry in Content Collections', async () => {
+    const { fetchMock } = setupMockFetch();
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Content' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Services' }));
+    expect(await screen.findByText('Community Food Hub')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ New/i }));
+    const titleInput = await screen.findByLabelText(/Service Name/i);
+    fireEvent.change(titleInput, { target: { value: 'Winter Warm Space' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Publish' }));
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          url === '/_admin/api/sites/site-1/cms/entries' &&
+          (init?.method ?? 'GET').toUpperCase() === 'POST',
+      );
+      expect(postCall).toBeTruthy();
+      const pubCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          typeof url === 'string' &&
+          url.endsWith('/publish') &&
+          (init?.method ?? 'GET').toUpperCase() === 'POST',
+      );
+      expect(pubCall).toBeTruthy();
+    });
+  });
+
+  it('enforces WCAG alt text on image uploads in the Media Library unless marked decorative', async () => {
+    const { fetchMock } = setupMockFetch();
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Media' }));
+    expect(await screen.findByText('Pantry Volunteers')).toBeTruthy();
+
+    const fileInput = screen.getByLabelText(/Image or PDF/i) as HTMLInputElement;
+    const file = new File(['abc'], 'garden.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    // Attempt upload without alt text
+    fireEvent.click(screen.getByRole('button', { name: 'Upload File' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('alt text');
+
+    // Mark decorative and retry
+    fireEvent.click(screen.getByLabelText(/Decorative image/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload File' }));
+
+    await waitFor(() => {
+      const uploadCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          url === '/_admin/api/sites/site-1/cms/assets' &&
+          (init?.method ?? 'GET').toUpperCase() === 'POST',
+      );
+      expect(uploadCall).toBeTruthy();
+    });
+  });
+
+  it('hides Appearance & Brand and Custom Domains tabs for charity editor role', async () => {
+    setupMockFetch({ role: 'editor' });
+    render(<App />);
+
+    expect(await screen.findByRole('tab', { name: 'Charity Profile' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Pages' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Content' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Media' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Appearance & Brand/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Custom Domains/i })).toBeNull();
+  });
 });
+
 

@@ -106,17 +106,82 @@ export function createPublicSiteRoutes(deps: {
       if (!locale) return c.text('Locale not enabled for this site', 404);
 
       const client = getClient(c);
-      const [orgEntry, services, events, news, appeals] = await Promise.all([
+      const [orgEntry, homePage] = await Promise.all([
         client.getOrgProfile(locale),
+        client.getPageBySlug(locale, 'home').catch(() => null),
+      ]);
+      const org = orgEntry?.fields ?? null;
+      const canonicalUrl = buildCanonical(c, locale, '/');
+
+      if (homePage) {
+        const parsedSections = parsePageSections(homePage.fields.sections);
+        let needServices = false;
+        let needEvents = false;
+        let needNews = false;
+        let needAppeals = false;
+        let needPolicies = false;
+        for (const sec of parsedSections) {
+          if (sec.type === 'blueprint_feed') {
+            if (sec.contentType === 'support_service') needServices = true;
+            if (sec.contentType === 'event') needEvents = true;
+            if (sec.contentType === 'news_story') needNews = true;
+            if (sec.contentType === 'fundraising_appeal') needAppeals = true;
+          } else if (sec.type === 'document_list') {
+            needPolicies = true;
+          }
+        }
+        const [services, events, news, appeals, policies] = await Promise.all([
+          needServices ? client.getServices(locale, 12) : Promise.resolve([]),
+          needEvents ? client.getEvents(locale, 12) : Promise.resolve([]),
+          needNews ? client.getNews(locale, 12) : Promise.resolve([]),
+          needAppeals ? client.getAppeals(locale, 12) : Promise.resolve([]),
+          needPolicies ? client.getPolicies(locale) : Promise.resolve([]),
+        ]);
+        applyPublicCacheHeaders(c);
+        return c.html(
+          <SiteLayout
+            site={tenant.site}
+            org={org}
+            locale={locale}
+            currentPath="/"
+            canonicalUrl={canonicalUrl}
+            title={homePage.fields.title || org?.name || tenant.site.subdomain}
+            description={homePage.fields.seoDescription || homePage.fields.summary || org?.tagline}
+            cspNonce={c.get('cspNonce')}
+            isPreview={c.get('isPreview')}
+            jsonLd={{
+              '@context': 'https://schema.org',
+              '@type': 'NGO',
+              name: org?.name || tenant.site.subdomain,
+              url: canonicalUrl,
+              ...(org?.charityNumber ? { identifier: org.charityNumber } : {}),
+            }}
+          >
+            <CustomPage
+              page={homePage}
+              data={{
+                org,
+                locale,
+                defaultLocale: tenant.site.defaultLocale,
+                services,
+                events,
+                news,
+                appeals,
+                policies,
+              }}
+            />
+          </SiteLayout>,
+        );
+      }
+
+      const [services, events, news, appeals] = await Promise.all([
         client.getServices(locale, 3),
         client.getEvents(locale, 3),
         client.getNews(locale, 3),
         client.getAppeals(locale, 3),
       ]);
-      const org = orgEntry?.fields ?? null;
       applyPublicCacheHeaders(c);
 
-      const canonicalUrl = buildCanonical(c, locale, '/');
       return c.html(
         <SiteLayout
           site={tenant.site}

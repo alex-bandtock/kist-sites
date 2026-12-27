@@ -93,7 +93,11 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
       return c.json({ error: 'Invalid or expired handoff token' }, 401);
     }
 
-    if (payload.role !== 'admin' && payload.role !== 'super_admin') {
+    if (
+      payload.role !== 'editor' &&
+      payload.role !== 'admin' &&
+      payload.role !== 'super_admin'
+    ) {
       return c.json({ error: 'Forbidden: insufficient role' }, 403);
     }
 
@@ -147,10 +151,12 @@ export function createAuthRoutes(deps: AuthRoutesDeps) {
     }
 
     const record = await deps.siteStore.findById(session.siteId);
+    const canManageDesign = session.role === 'admin' || session.role === 'super_admin';
     const sessionDto = {
       userId: session.userId,
       email: session.email,
       role: session.role,
+      canManageDesign,
       siteId: session.siteId,
       spaceSlug: record?.site.kistSpaceSlug ?? '',
     };
