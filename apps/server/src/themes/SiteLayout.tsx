@@ -347,10 +347,33 @@ export function SiteLayout(props: LayoutProps) {
               </div>
 
               <div>
+                <h2>Explore</h2>
+                <ul>
+                  {navItems
+                    .filter((item) => item.href !== '/' && item.href !== '/contact')
+                    .slice(0, 6)
+                    .map((item) => (
+                      <li key={`footer-${item.key}`}>
+                        <a
+                          href={item.href}
+                          target={item.isExternal ? '_blank' : undefined}
+                          rel={item.isExternal ? 'noopener noreferrer' : undefined}
+                        >
+                          {item.label}
+                          {item.isExternal ? (
+                            <span class="ks-sr-only"> (opens in a new tab)</span>
+                          ) : null}
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+
+              <div>
                 <h2>Governance &amp; Accessibility</h2>
                 <ul>
                   <li>
-                    <a href={localizedPath('/about', locale, site.defaultLocale)}>About us</a>
+                    <a href={localizedPath('/team', locale, site.defaultLocale)}>Trustees &amp; team</a>
                   </li>
                   <li>
                     <a href={localizedPath('/policies', locale, site.defaultLocale)}>

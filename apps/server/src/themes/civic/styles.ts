@@ -102,6 +102,7 @@ progress.ks-progress::-moz-progress-bar{background:var(--ks-accent);border-radiu
 .ks-breadcrumb ol{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .55rem}
 .ks-breadcrumb li+li::before{content:"/";margin-right:.55rem;color:var(--ks-ink-muted)}
 .ks-breadcrumb li[aria-current="page"]{color:var(--ks-ink-muted);font-weight:600}
+.ks-back-link{margin-top:2.25rem;padding-top:1.25rem;border-top:1.5px solid #D4DCE3;font-weight:700}
 .ks-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .ks-btn:focus-visible,.ks-nav a:focus-visible{background:var(--ks-focus)!important;color:#0B0C0C!important;border-color:#0B0C0C!important;box-shadow:0 -2px var(--ks-focus),0 4px #0B0C0C!important}
 main[tabindex="-1"]:focus:not(:focus-visible){outline:none}

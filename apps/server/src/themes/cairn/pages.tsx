@@ -51,6 +51,50 @@ function formatPhone(raw: unknown): { display: string; tel: string } | null {
   return { display: str, tel: str.replace(/\s+/g, '') };
 }
 
+const SERVICE_TYPE_LABELS: Record<string, string> = {
+  food_pantry: 'Food Pantry',
+  advice: 'Advice & Support',
+  wellbeing: 'Wellbeing',
+  youth: 'Youth',
+  housing: 'Housing',
+  other: 'Community Support',
+};
+
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  annual_report: 'Annual Report',
+  accounts: 'Annual Accounts',
+  safeguarding: 'Safeguarding Policy',
+  privacy: 'Privacy Notice',
+  equality: 'Equality & Diversity',
+  governance: 'Governance & Constitution',
+};
+
+function formatEnumLabel(value: string | undefined, map: Record<string, string>): string | null {
+  if (!value) return null;
+  if (map[value]) return map[value]!;
+  return value
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function Breadcrumb({ items }: { items: Array<{ label: string; href?: string }> }) {
+  return (
+    <nav class="ks-breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        {items.map((item, idx) => (
+          <li key={idx} aria-current={idx === items.length - 1 ? 'page' : undefined}>
+            {item.href && idx < items.length - 1 ? (
+              <a href={item.href}>{item.label}</a>
+            ) : (
+              item.label
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 export function HomePage(props: {
   org: OrgProfileFields | null;
   services: KistEntry<SupportServiceFields>[];
@@ -132,7 +176,9 @@ export function HomePage(props: {
                     />
                   ) : null}
                   {item.fields.serviceType ? (
-                    <span class="ks-badge">{item.fields.serviceType}</span>
+                    <span class="ks-badge">
+                      {formatEnumLabel(item.fields.serviceType, SERVICE_TYPE_LABELS)}
+                    </span>
                   ) : null}
                   <h3>
                     <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
@@ -286,6 +332,7 @@ export function ServicesListPage(props: {
   const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Support & Services' }]} />
       <h1>Support &amp; Services</h1>
       {props.services.length === 0 ? (
         <p>No services published yet.</p>
@@ -303,7 +350,9 @@ export function ServicesListPage(props: {
                   />
                 ) : null}
                 {item.fields.serviceType ? (
-                  <span class="ks-badge">{item.fields.serviceType}</span>
+                  <span class="ks-badge">
+                    {formatEnumLabel(item.fields.serviceType, SERVICE_TYPE_LABELS)}
+                  </span>
                 ) : null}
                 <h2>
                   <a href={link(`/services/${item.fields.slug}`)}>{item.fields.title}</a>
@@ -319,11 +368,27 @@ export function ServicesListPage(props: {
   );
 }
 
-export function ServiceDetailPage({ service }: { service: KistEntry<SupportServiceFields> }) {
+export function ServiceDetailPage({
+  service,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  service: KistEntry<SupportServiceFields>;
+  locale?: string;
+  defaultLocale?: string;
+}) {
   const f = service.fields;
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   const imgUrl = buildProxiedMediaUrl(f.image, { width: 1080, format: 'webp' });
   return (
     <article>
+      <Breadcrumb
+        items={[
+          { label: 'Home', href: link('/') },
+          { label: 'Support & Services', href: link('/services') },
+          { label: f.title },
+        ]}
+      />
       <h1>{f.title}</h1>
       {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
       {imgUrl ? (
@@ -369,6 +434,11 @@ export function ServiceDetailPage({ service }: { service: KistEntry<SupportServi
         ) : null}
       </dl>
       <RichTextBlock doc={f.details} />
+      <p class="ks-back-link">
+        <a href={link('/services')}>
+          <span aria-hidden="true">←</span> Back to all services
+        </a>
+      </p>
     </article>
   );
 }
@@ -381,6 +451,7 @@ export function EventsListPage(props: {
   const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Events' }]} />
       <h1>Events</h1>
       {props.events.length === 0 ? (
         <p>No upcoming events listed yet.</p>
@@ -414,13 +485,29 @@ export function EventsListPage(props: {
   );
 }
 
-export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
+export function EventDetailPage({
+  event,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  event: KistEntry<EventFields>;
+  locale?: string;
+  defaultLocale?: string;
+}) {
   const f = event.fields;
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 960, format: 'webp' });
   const safeBookingUrl =
     f.bookingUrl && isSafeBlockUrl(f.bookingUrl) ? f.bookingUrl.trim() : null;
   return (
     <article>
+      <Breadcrumb
+        items={[
+          { label: 'Home', href: link('/') },
+          { label: 'Events', href: link('/events') },
+          { label: f.title },
+        ]}
+      />
       <h1>{f.title}</h1>
       <p class="ks-meta">
         {formatUkDate(f.startDate)}
@@ -447,6 +534,11 @@ export function EventDetailPage({ event }: { event: KistEntry<EventFields> }) {
           </a>
         </p>
       ) : null}
+      <p class="ks-back-link">
+        <a href={link('/events')}>
+          <span aria-hidden="true">←</span> Back to all events
+        </a>
+      </p>
     </article>
   );
 }
@@ -459,6 +551,7 @@ export function NewsListPage(props: {
   const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'News & Stories' }]} />
       <h1>News &amp; Stories</h1>
       {props.stories.length === 0 ? (
         <p>No news stories published yet.</p>
@@ -489,16 +582,37 @@ export function NewsListPage(props: {
   );
 }
 
-export function NewsDetailPage({ story }: { story: KistEntry<NewsStoryFields> }) {
+export function NewsDetailPage({
+  story,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  story: KistEntry<NewsStoryFields>;
+  locale?: string;
+  defaultLocale?: string;
+}) {
   const f = story.fields;
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   const imgUrl = buildProxiedMediaUrl(f.featuredImage, { width: 960, format: 'webp' });
   return (
     <article>
+      <Breadcrumb
+        items={[
+          { label: 'Home', href: link('/') },
+          { label: 'News & Stories', href: link('/news') },
+          { label: f.title },
+        ]}
+      />
       <h1>{f.title}</h1>
       {f.publishDate ? <p class="ks-meta">Published {formatUkDate(f.publishDate)}</p> : null}
       {imgUrl ? <img class="ks-detail-hero-img" src={imgUrl} alt={f.featuredImage?.altText || f.title} /> : null}
       {f.excerpt ? <p class="ks-hero-lead">{f.excerpt}</p> : null}
       <RichTextBlock doc={f.body} />
+      <p class="ks-back-link">
+        <a href={link('/news')}>
+          <span aria-hidden="true">←</span> Back to all stories
+        </a>
+      </p>
     </article>
   );
 }
@@ -511,6 +625,7 @@ export function AppealsListPage(props: {
   const link = (p: string) => localizedPath(p, props.locale, props.defaultLocale);
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Fundraising Appeals' }]} />
       <h1>Fundraising Appeals</h1>
       {props.appeals.length === 0 ? (
         <p>No active fundraising appeals right now.</p>
@@ -546,17 +661,29 @@ export function AppealsListPage(props: {
 export function AppealDetailPage({
   appeal,
   org,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
 }: {
   appeal: KistEntry<FundraisingAppealFields>;
   org: OrgProfileFields | null;
+  locale?: string;
+  defaultLocale?: string;
 }) {
   const f = appeal.fields;
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   const imgUrl = buildProxiedMediaUrl(f.heroImage, { width: 960, format: 'webp' });
   const rawDonateUrl = f.donateUrl || org?.donateUrl;
   const donateUrl =
     rawDonateUrl && isSafeBlockUrl(rawDonateUrl) ? rawDonateUrl.trim() : null;
   return (
     <article>
+      <Breadcrumb
+        items={[
+          { label: 'Home', href: link('/') },
+          { label: 'Fundraising Appeals', href: link('/appeals') },
+          { label: f.title },
+        ]}
+      />
       <h1>{f.title}</h1>
       {imgUrl ? <img class="ks-detail-hero-img" src={imgUrl} alt={f.heroImage?.altText || f.title} /> : null}
       {f.summary ? <p class="ks-hero-lead">{f.summary}</p> : null}
@@ -580,44 +707,87 @@ export function AppealDetailPage({
           </a>
         </p>
       ) : null}
+      <p class="ks-back-link">
+        <a href={link('/appeals')}>
+          <span aria-hidden="true">←</span> Back to all appeals
+        </a>
+      </p>
     </article>
   );
 }
 
-export function TeamPage({ members }: { members: KistEntry<TeamMemberFields>[] }) {
+export function TeamPage({
+  members,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  members: KistEntry<TeamMemberFields>[];
+  locale?: string;
+  defaultLocale?: string;
+}) {
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
+  const staff = members.filter((m) => m.fields.group === 'staff');
+  const volunteerLeads = members.filter((m) => m.fields.group === 'volunteer_lead');
+  const trustees = members.filter((m) => m.fields.group === 'trustee');
+  const other = members.filter(
+    (m) => m.fields.group !== 'staff' && m.fields.group !== 'volunteer_lead' && m.fields.group !== 'trustee',
+  );
+  const groups: Array<{ id: string; title: string; list: KistEntry<TeamMemberFields>[] }> = [
+    ...(staff.length > 0 ? [{ id: 'team-staff', title: 'Our Staff', list: staff }] : []),
+    ...(volunteerLeads.length > 0 ? [{ id: 'team-volunteers', title: 'Volunteer Leads', list: volunteerLeads }] : []),
+    ...(trustees.length > 0 ? [{ id: 'team-trustees', title: 'Our Trustees', list: trustees }] : []),
+    ...(other.length > 0 ? [{ id: 'team-other', title: 'Team Members', list: other }] : []),
+  ];
+
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Trustees & Team' }]} />
       <h1>Trustees &amp; Team</h1>
       {members.length === 0 ? (
         <p>Team details coming soon.</p>
       ) : (
-        <div class="ks-grid">
-          {members.map((m) => {
-            const imgUrl = buildProxiedMediaUrl(m.fields.photo, { width: 480, format: 'webp' });
-            return (
-              <article key={m.sys.id} class="ks-card ks-card-team">
-                {imgUrl ? (
-                  <img
-                    src={imgUrl}
-                    alt={m.fields.photo?.altText || m.fields.fullName}
-                    loading="lazy"
-                  />
-                ) : null}
-                <h2>{m.fields.fullName}</h2>
-                {m.fields.roleTitle ? <p class="ks-meta">{m.fields.roleTitle}</p> : null}
-                <RichTextBlock doc={m.fields.bio} minLevel={3} />
-              </article>
-            );
-          })}
-        </div>
+        groups.map((grp) => (
+          <section key={grp.id} aria-labelledby={grp.id}>
+            <h2 id={grp.id}>{grp.title}</h2>
+            <div class="ks-grid">
+              {grp.list.map((m) => {
+                const imgUrl = buildProxiedMediaUrl(m.fields.photo, { width: 480, format: 'webp' });
+                return (
+                  <article key={m.sys.id} class="ks-card ks-card-team">
+                    {imgUrl ? (
+                      <img
+                        src={imgUrl}
+                        alt={m.fields.photo?.altText || m.fields.fullName}
+                        loading="lazy"
+                      />
+                    ) : null}
+                    <h3>{m.fields.fullName}</h3>
+                    {m.fields.roleTitle ? <p class="ks-meta">{m.fields.roleTitle}</p> : null}
+                    <RichTextBlock doc={m.fields.bio} minLevel={4} />
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        ))
       )}
     </>
   );
 }
 
-export function PoliciesPage({ policies }: { policies: KistEntry<PolicyDocumentFields>[] }) {
+export function PoliciesPage({
+  policies,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  policies: KistEntry<PolicyDocumentFields>[];
+  locale?: string;
+  defaultLocale?: string;
+}) {
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   return (
     <>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Policies & Annual Reports' }]} />
       <h1>Policies &amp; Annual Reports</h1>
       {policies.length === 0 ? (
         <p>No policy documents published yet.</p>
@@ -628,7 +798,9 @@ export function PoliciesPage({ policies }: { policies: KistEntry<PolicyDocumentF
             return (
               <article key={p.sys.id} class="ks-card">
                 {p.fields.documentType ? (
-                  <span class="ks-badge">{p.fields.documentType}</span>
+                  <span class="ks-badge">
+                    {formatEnumLabel(p.fields.documentType, DOCUMENT_TYPE_LABELS)}
+                  </span>
                 ) : null}
                 <h2>{p.fields.title}</h2>
                 {p.fields.summary ? <p>{p.fields.summary}</p> : null}
@@ -651,9 +823,19 @@ export function PoliciesPage({ policies }: { policies: KistEntry<PolicyDocumentF
   );
 }
 
-export function AboutPage({ org }: { org: OrgProfileFields | null }) {
+export function AboutPage({
+  org,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  org: OrgProfileFields | null;
+  locale?: string;
+  defaultLocale?: string;
+}) {
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
   return (
     <article>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'About Us' }]} />
       <h1>About {org?.name || 'Us'}</h1>
       {org?.tagline ? <p class="ks-hero-lead">{org.tagline}</p> : null}
       <RichTextBlock doc={org?.about} minLevel={2} />
@@ -667,39 +849,66 @@ export function AboutPage({ org }: { org: OrgProfileFields | null }) {
   );
 }
 
-export function ContactPage({ org }: { org: OrgProfileFields | null }) {
+export function ContactPage({
+  org,
+  locale = 'en-GB',
+  defaultLocale = 'en-GB',
+}: {
+  org: OrgProfileFields | null;
+  locale?: string;
+  defaultLocale?: string;
+}) {
+  const link = (p: string) => localizedPath(p, locale, defaultLocale);
+  const phone = formatPhone(org?.phone);
   return (
     <article>
+      <Breadcrumb items={[{ label: 'Home', href: link('/') }, { label: 'Contact Us' }]} />
       <h1>Contact Us</h1>
-      <div class="ks-card">
-        {org?.address ? (
-          <p>
-            <strong>Address:</strong> {org.address}
-            {org.postcode ? `, ${org.postcode}` : ''}
-          </p>
-        ) : null}
-        {(() => {
-          const phone = formatPhone(org?.phone);
-          return phone ? (
-            <p>
-              <strong>Telephone:</strong>{' '}
-              <a href={`tel:${phone.tel}`}>{phone.display}</a>
-            </p>
-          ) : null;
-        })()}
-        {org?.email ? (
-          <p>
-            <strong>Email:</strong> <a href={`mailto:${org.email}`}>{org.email}</a>
-          </p>
-        ) : null}
-        {org?.safeguardingContactEmail ? (
-          <p>
-            <strong>Safeguarding contact:</strong>{' '}
-            <a href={`mailto:${org.safeguardingContactEmail}`}>
-              {org.safeguardingLeadName || org.safeguardingContactEmail}
-            </a>
-          </p>
-        ) : null}
+      <p class="ks-hero-lead">
+        We are always happy to have a friendly chat about how we can help. Reach us by phone, email,
+        or in person at our office.
+      </p>
+      <div class="ks-grid">
+        <div class="ks-card">
+          <h2>Get in touch</h2>
+          <ul class="ks-contact-list">
+            {phone ? (
+              <li>
+                <strong>Telephone:</strong> <a href={`tel:${phone.tel}`}>{phone.display}</a>
+              </li>
+            ) : null}
+            {org?.email ? (
+              <li>
+                <strong>Email:</strong> <a href={`mailto:${org.email}`}>{org.email}</a>
+              </li>
+            ) : null}
+            {org?.address ? (
+              <li>
+                <strong>Office address:</strong> {org.address}
+                {org.postcode ? `, ${org.postcode}` : ''}
+              </li>
+            ) : null}
+          </ul>
+        </div>
+        <div class="ks-card">
+          <h2>Helpful links &amp; safeguarding</h2>
+          <ul class="ks-contact-list">
+            <li>
+              <a href={link('/services')}>See our free services &amp; coaching locations</a>
+            </li>
+            <li>
+              <a href={link('/about')}>About {org?.name || 'us'}</a>
+            </li>
+            {org?.safeguardingContactEmail ? (
+              <li>
+                <strong>Safeguarding contact:</strong>{' '}
+                <a href={`mailto:${org.safeguardingContactEmail}`}>
+                  {org.safeguardingLeadName || org.safeguardingContactEmail}
+                </a>
+              </li>
+            ) : null}
+          </ul>
+        </div>
       </div>
     </article>
   );
