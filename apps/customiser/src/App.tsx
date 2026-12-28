@@ -14,6 +14,17 @@ import { MediaLibraryPanel } from './components/MediaLibraryPanel';
 import { OrgProfilePanel } from './components/OrgProfilePanel';
 import { PageBuilderPanel } from './components/PageBuilderPanel';
 import { ThemeAndBrandPanel } from './components/ThemeAndBrandPanel';
+import {
+  PREVIEW_DIMENSION_BOUNDS,
+  PREVIEW_VIEWPORT_PRESETS,
+  QUICK_VIEWPORT_PRESET_IDS,
+  clampDimension,
+  computePreviewScale,
+  findMatchingPresetId,
+  getViewportPreset,
+  type PreviewPresetId,
+  type PreviewZoomMode,
+} from './previewViewport';
 import type {
   AuthSessionDto,
   CollectionBlueprintId,
@@ -24,7 +35,6 @@ import type {
 } from './types';
 
 type ActiveTab = 'profile' | 'pages' | 'content' | 'media' | 'appearance' | 'domains';
-type PreviewViewport = 'desktop' | 'mobile';
 type PreviewMode = 'draft' | 'published';
 
 export interface PreviewUrlOptions {
@@ -118,7 +128,13 @@ export function App() {
   const [focusBlockIndex, setFocusBlockIndex] = useState<number | null>(null);
   const [initialCollectionId, setInitialCollectionId] = useState<CollectionBlueprintId | null>(null);
   const [initialEntrySlug, setInitialEntrySlug] = useState<string | null>(null);
-  const [viewport, setViewport] = useState<PreviewViewport>('desktop');
+  const [presetId, setPresetId] = useState<PreviewPresetId>('desktop');
+  const [viewportWidth, setViewportWidth] = useState<number>(1280);
+  const [viewportHeight, setViewportHeight] = useState<number>(800);
+  const [widthDraft, setWidthDraft] = useState<string>('1280');
+  const [heightDraft, setHeightDraft] = useState<string>('800');
+  const [zoomMode, setZoomMode] = useState<PreviewZoomMode>('fit');
+  const [containerWidth, setContainerWidth] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -126,8 +142,124 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const frameWrapRef = useRef<HTMLDivElement | null>(null);
   const editModeRef = useRef<boolean>(false);
   editModeRef.current = editMode;
+
+  useEffect(() => {
+    const el = frameWrapRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padLeft = Number.parseFloat(style.paddingLeft) || 0;
+      const padRight = Number.parseFloat(style.paddingRight) || 0;
+      const inner = Math.max(0, el.clientWidth - padLeft - padRight);
+      setContainerWidth(inner);
+    };
+
+    measure();
+    window.addEventListener('resize', measure);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('resize', measure);
+      };
+    }
+
+    return () => {
+      window.removeEventListener('resize', measure);
+    };
+  }, [loading, detail?.site.id]);
+
+  const selectPreset = useCallback((nextId: PreviewPresetId) => {
+    setPresetId(nextId);
+    const preset = getViewportPreset(nextId);
+    if (preset && preset.width !== null && preset.height !== null) {
+      setViewportWidth(preset.width);
+      setViewportHeight(preset.height);
+      setWidthDraft(String(preset.width));
+      setHeightDraft(String(preset.height));
+    }
+  }, []);
+
+  const applyDimension = useCallback(
+    (axis: 'width' | 'height', raw: string) => {
+      if (axis === 'width') {
+        setWidthDraft(raw);
+      } else {
+        setHeightDraft(raw);
+      }
+      const trimmed = raw.trim();
+      if (!/^\d+$/.test(trimmed)) return;
+      const parsed = Number.parseInt(trimmed, 10);
+      const min =
+        axis === 'width' ? PREVIEW_DIMENSION_BOUNDS.minWidth : PREVIEW_DIMENSION_BOUNDS.minHeight;
+      const max =
+        axis === 'width' ? PREVIEW_DIMENSION_BOUNDS.maxWidth : PREVIEW_DIMENSION_BOUNDS.maxHeight;
+      if (parsed < min || parsed > max) return;
+
+      const nextW = axis === 'width' ? parsed : viewportWidth;
+      const nextH = axis === 'height' ? parsed : viewportHeight;
+      if (axis === 'width') {
+        setViewportWidth(parsed);
+      } else {
+        setViewportHeight(parsed);
+      }
+      setPresetId(findMatchingPresetId(nextW, nextH));
+    },
+    [viewportWidth, viewportHeight],
+  );
+
+  const commitDimension = useCallback(
+    (axis: 'width' | 'height') => {
+      const raw = (axis === 'width' ? widthDraft : heightDraft).trim();
+      const parsed = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : Number.NaN;
+      const min =
+        axis === 'width' ? PREVIEW_DIMENSION_BOUNDS.minWidth : PREVIEW_DIMENSION_BOUNDS.minHeight;
+      const max =
+        axis === 'width' ? PREVIEW_DIMENSION_BOUNDS.maxWidth : PREVIEW_DIMENSION_BOUNDS.maxHeight;
+      const clamped = Number.isFinite(parsed)
+        ? clampDimension(parsed, min, max)
+        : axis === 'width'
+          ? viewportWidth
+          : viewportHeight;
+
+      const nextW = axis === 'width' ? clamped : viewportWidth;
+      const nextH = axis === 'height' ? clamped : viewportHeight;
+      if (axis === 'width') {
+        setViewportWidth(clamped);
+        setWidthDraft(String(clamped));
+      } else {
+        setViewportHeight(clamped);
+        setHeightDraft(String(clamped));
+      }
+      setPresetId(findMatchingPresetId(nextW, nextH));
+    },
+    [widthDraft, heightDraft, viewportWidth, viewportHeight],
+  );
+
+  const rotateViewport = useCallback(() => {
+    if (presetId === 'fit') return;
+    const nextW = clampDimension(
+      viewportHeight,
+      PREVIEW_DIMENSION_BOUNDS.minWidth,
+      PREVIEW_DIMENSION_BOUNDS.maxWidth,
+    );
+    const nextH = clampDimension(
+      viewportWidth,
+      PREVIEW_DIMENSION_BOUNDS.minHeight,
+      PREVIEW_DIMENSION_BOUNDS.maxHeight,
+    );
+    setViewportWidth(nextW);
+    setViewportHeight(nextH);
+    setWidthDraft(String(nextW));
+    setHeightDraft(String(nextH));
+    setPresetId(findMatchingPresetId(nextW, nextH));
+  }, [presetId, viewportWidth, viewportHeight]);
 
   useEffect(() => {
     let cancelled = false;
@@ -354,6 +486,17 @@ export function App() {
   const enabledLocales = detail?.site.enabledLocales?.length
     ? detail.site.enabledLocales
     : [detail?.site.defaultLocale || 'en-GB'];
+
+  const isFillPane = presetId === 'fit';
+  const previewScale = computePreviewScale({
+    targetWidth: isFillPane ? null : viewportWidth,
+    containerWidth,
+    zoomMode,
+  });
+  const fitLabel =
+    !isFillPane && containerWidth > 0 && previewScale < 0.999
+      ? `Fit (${Math.round(previewScale * 100)}%)`
+      : 'Fit';
 
   return (
     <div className="ks-shell">
@@ -631,24 +774,6 @@ export function App() {
                     Published
                   </button>
                 </div>
-                <div className="ks-viewport-group" role="group" aria-label="Preview viewport">
-                  <button
-                    type="button"
-                    className={`ks-btn ks-btn-small ${viewport === 'desktop' ? 'ks-btn-primary' : ''}`}
-                    aria-pressed={viewport === 'desktop'}
-                    onClick={() => setViewport('desktop')}
-                  >
-                    Desktop
-                  </button>
-                  <button
-                    type="button"
-                    className={`ks-btn ks-btn-small ${viewport === 'mobile' ? 'ks-btn-primary' : ''}`}
-                    aria-pressed={viewport === 'mobile'}
-                    onClick={() => setViewport('mobile')}
-                  >
-                    Mobile
-                  </button>
-                </div>
                 <button
                   type="button"
                   id="preview-edit-toggle"
@@ -660,27 +785,187 @@ export function App() {
                 </button>
               </div>
             </div>
+
+            <div
+              className="ks-preview-dimensions-bar"
+              role="toolbar"
+              aria-label="Preview screen dimensions"
+            >
+              <div className="ks-viewport-group" role="group" aria-label="Screen size presets">
+                {QUICK_VIEWPORT_PRESET_IDS.map((id) => {
+                  const preset = getViewportPreset(id);
+                  if (!preset) return null;
+                  const active = presetId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`ks-btn ks-btn-small ${active ? 'ks-btn-primary' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => selectPreset(id)}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="ks-toolbar-sep" role="separator" aria-orientation="vertical" />
+
+              <select
+                className="ks-dimension-select"
+                aria-label="Screen size preset"
+                value={presetId}
+                onChange={(e) => selectPreset(e.target.value as PreviewPresetId)}
+              >
+                {PREVIEW_VIEWPORT_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+                <option value="custom">Custom dimensions</option>
+              </select>
+
+              <div className="ks-dimension-inputs" role="group" aria-label="Custom dimensions">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="ks-dimension-input"
+                  aria-label="Preview width in pixels"
+                  disabled={isFillPane}
+                  placeholder="Auto"
+                  value={isFillPane ? '' : widthDraft}
+                  onChange={(e) => applyDimension('width', e.target.value)}
+                  onBlur={() => commitDimension('width')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitDimension('width');
+                  }}
+                />
+                <span className="ks-dimension-unit" aria-hidden="true">×</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="ks-dimension-input"
+                  aria-label="Preview height in pixels"
+                  disabled={isFillPane}
+                  placeholder="Auto"
+                  value={isFillPane ? '' : heightDraft}
+                  onChange={(e) => applyDimension('height', e.target.value)}
+                  onBlur={() => commitDimension('height')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitDimension('height');
+                  }}
+                />
+                <span className="ks-dimension-unit" aria-hidden="true">px</span>
+                <button
+                  type="button"
+                  className="ks-btn ks-btn-small"
+                  aria-label="Rotate screen orientation"
+                  title="Swap width and height"
+                  disabled={isFillPane}
+                  onClick={rotateViewport}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M16 3h5v5" />
+                    <path d="M4 20L21 3" />
+                    <path d="M21 16v5h-5" />
+                    <path d="M15 15l6 6" />
+                    <path d="M4 4l5 5" />
+                  </svg>
+                </button>
+              </div>
+
+              <span className="ks-toolbar-sep" role="separator" aria-orientation="vertical" />
+
+              <div className="ks-viewport-group" role="group" aria-label="Preview zoom">
+                <button
+                  type="button"
+                  className={`ks-btn ks-btn-small ${zoomMode === 'fit' ? 'ks-btn-primary' : ''}`}
+                  aria-pressed={zoomMode === 'fit'}
+                  disabled={isFillPane}
+                  onClick={() => setZoomMode('fit')}
+                >
+                  {fitLabel}
+                </button>
+                <button
+                  type="button"
+                  className={`ks-btn ks-btn-small ${zoomMode === 'actual' ? 'ks-btn-primary' : ''}`}
+                  aria-pressed={zoomMode === 'actual'}
+                  disabled={isFillPane}
+                  onClick={() => setZoomMode('actual')}
+                >
+                  100%
+                </button>
+              </div>
+            </div>
+
             {editMode && (
               <div className="ks-edit-banner" role="status">
                 Edit mode active — scroll freely, click any link or button to edit it, or click any content to jump straight to its editor.
               </div>
             )}
-            <div className={`ks-preview-frame-wrap ks-preview-${viewport}`}>
-              <iframe
-                ref={iframeRef}
-                title="Live site preview"
-                src={previewUrl}
-                className="ks-preview-iframe"
-                onLoad={() => {
-                  const win = iframeRef.current?.contentWindow;
-                  if (win) {
-                    win.postMessage(
-                      { type: 'kist-preview:set-edit-mode', enabled: editModeRef.current },
-                      window.location.origin,
-                    );
-                  }
-                }}
-              />
+            <div ref={frameWrapRef} className="ks-preview-frame-wrap">
+              {isFillPane ? (
+                <iframe
+                  ref={iframeRef}
+                  title="Live site preview"
+                  src={previewUrl}
+                  className="ks-preview-iframe"
+                  data-preview-mode="fit"
+                  onLoad={() => {
+                    const win = iframeRef.current?.contentWindow;
+                    if (win) {
+                      win.postMessage(
+                        { type: 'kist-preview:set-edit-mode', enabled: editModeRef.current },
+                        window.location.origin,
+                      );
+                    }
+                  }}
+                />
+              ) : (
+                <div
+                  className="ks-preview-stage"
+                  style={{
+                    width: `${Math.round(viewportWidth * previewScale)}px`,
+                    height: `${Math.round(viewportHeight * previewScale)}px`,
+                  }}
+                >
+                  <iframe
+                    ref={iframeRef}
+                    title="Live site preview"
+                    src={previewUrl}
+                    className="ks-preview-iframe ks-preview-iframe-scaled"
+                    data-preview-width={viewportWidth}
+                    data-preview-height={viewportHeight}
+                    data-preview-scale={previewScale.toFixed(3)}
+                    style={{
+                      width: `${viewportWidth}px`,
+                      height: `${viewportHeight}px`,
+                      transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
+                      transformOrigin: 'top left',
+                    }}
+                    onLoad={() => {
+                      const win = iframeRef.current?.contentWindow;
+                      if (win) {
+                        win.postMessage(
+                          { type: 'kist-preview:set-edit-mode', enabled: editModeRef.current },
+                          window.location.origin,
+                        );
+                      }
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </aside>
         </main>

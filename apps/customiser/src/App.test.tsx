@@ -757,6 +757,74 @@ describe('Site Customiser SPA', () => {
     expect(await screen.findByDisplayValue('Community Food Hub')).toBeTruthy();
     expect(screen.getByLabelText('Preview path').textContent).toBe('/services');
   });
+
+  it('supports screen dimension presets, custom sizes, rotation, fill pane, and zoom mode', async () => {
+    setupMockFetch();
+    render(<App />);
+
+    // Default renders at real Desktop 1280 x 800
+    const iframe = (await screen.findByTitle('Live site preview')) as HTMLIFrameElement;
+    expect(iframe.getAttribute('data-preview-width')).toBe('1280');
+    expect(iframe.getAttribute('data-preview-height')).toBe('800');
+    expect(iframe.style.width).toBe('1280px');
+    expect(iframe.style.height).toBe('800px');
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Preview screen dimensions' });
+    const presetSelect = screen.getByLabelText('Screen size preset') as HTMLSelectElement;
+    const widthInput = screen.getByLabelText('Preview width in pixels') as HTMLInputElement;
+    const heightInput = screen.getByLabelText('Preview height in pixels') as HTMLInputElement;
+    const rotateBtn = screen.getByRole('button', { name: 'Rotate screen orientation' });
+
+    // Quick preset buttons: Wide, Tablet, Mobile
+    fireEvent.click(screen.getByRole('button', { name: 'Wide' }));
+    expect(iframe.getAttribute('data-preview-width')).toBe('1440');
+    expect(iframe.getAttribute('data-preview-height')).toBe('900');
+    expect(presetSelect.value).toBe('wide');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tablet' }));
+    expect(iframe.getAttribute('data-preview-width')).toBe('768');
+    expect(iframe.getAttribute('data-preview-height')).toBe('1024');
+    expect(presetSelect.value).toBe('tablet');
+
+    // Rotate swaps width and height
+    fireEvent.click(rotateBtn);
+    expect(iframe.getAttribute('data-preview-width')).toBe('1024');
+    expect(iframe.getAttribute('data-preview-height')).toBe('768');
+    expect(presetSelect.value).toBe('custom');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mobile' }));
+    expect(iframe.getAttribute('data-preview-width')).toBe('390');
+    expect(iframe.getAttribute('data-preview-height')).toBe('844');
+
+    // Select dropdown: Small Mobile (320 x 568)
+    fireEvent.change(presetSelect, { target: { value: 'mobile-sm' } });
+    expect(iframe.getAttribute('data-preview-width')).toBe('320');
+    expect(iframe.getAttribute('data-preview-height')).toBe('568');
+
+    // Custom dimensions switch preset to custom
+    fireEvent.change(widthInput, { target: { value: '1024' } });
+    fireEvent.change(heightInput, { target: { value: '640' } });
+    expect(iframe.getAttribute('data-preview-width')).toBe('1024');
+    expect(iframe.getAttribute('data-preview-height')).toBe('640');
+    expect(presetSelect.value).toBe('custom');
+
+    // Zoom toggle: 100% vs Fit
+    const actualBtn = screen.getByRole('button', { name: '100%' });
+    const fitBtn = toolbar.querySelector('[aria-label="Preview zoom"] button') as HTMLButtonElement;
+    expect(fitBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(actualBtn);
+    expect(actualBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(fitBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(iframe.getAttribute('data-preview-scale')).toBe('1.000');
+
+    // Fill preview pane disables width/height/rotate/zoom controls and removes fixed width
+    fireEvent.change(presetSelect, { target: { value: 'fit' } });
+    const fillIframe = screen.getByTitle('Live site preview') as HTMLIFrameElement;
+    expect(fillIframe.getAttribute('data-preview-mode')).toBe('fit');
+    expect(widthInput.disabled).toBe(true);
+    expect(heightInput.disabled).toBe(true);
+    expect((rotateBtn as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 

@@ -629,11 +629,87 @@ body {
   gap: 0.35rem;
 }
 
-.ks-preview-frame-wrap {
-  background: #e5e7eb;
+.ks-preview-dimensions-bar {
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  background: #f3f4f6;
+}
+
+.ks-toolbar-sep {
+  align-self: stretch;
+  width: 0;
+  border-left: 1px solid var(--border);
+  margin-block: 0.15rem;
+}
+
+.ks-dimension-select {
+  min-height: 30px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.ks-dimension-select:disabled,
+.ks-dimension-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ks-dimension-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ks-dimension-input {
+  width: 3.8rem;
+  min-height: 30px;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ks-dimension-unit {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.ks-preview-dimensions-bar button[aria-pressed='true'],
+.ks-viewport-group button[aria-pressed='true'] {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+
+.ks-preview-frame-wrap {
+  display: block;
+  overflow: auto;
+  max-height: 78vh;
+  background: #e5e7eb;
   padding: 0.75rem;
+}
+
+.ks-preview-stage {
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.14);
+  background: #ffffff;
 }
 
 .ks-preview-iframe {
@@ -644,8 +720,28 @@ body {
   width: 100%;
 }
 
-.ks-preview-mobile .ks-preview-iframe {
-  max-width: 390px;
+.ks-preview-iframe-scaled {
+  display: block;
+  border: 0;
+  border-radius: 0;
+}
+
+@media (pointer: coarse) {
+  .ks-dimension-select,
+  .ks-dimension-input,
+  .ks-preview-dimensions-bar .ks-btn-small {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ks-preview-dimensions-bar button[aria-pressed='true'],
+  .ks-viewport-group button[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
 }
 
 .ks-empty {
@@ -689,6 +785,8 @@ body {
 .ks-rte-btn:focus-visible,
 .ks-entry-item:focus-visible,
 .ks-media-tile:focus-visible,
+.ks-dimension-select:focus-visible,
+.ks-dimension-input:focus-visible,
 .ks-field input:focus-visible,
 .ks-field textarea:focus-visible,
 .ks-field select:focus-visible {
