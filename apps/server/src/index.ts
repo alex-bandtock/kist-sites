@@ -56,6 +56,7 @@ async function main() {
     kistCmsBaseUrl: env.DEFAULT_KIST_BASE_URL,
     ssoSecret: env.KIST_SITES_SSO_SECRET,
     provisioningSecret: env.PROVISIONING_API_SECRET,
+    edgeProxySecret: env.EDGE_PROXY_SECRET,
     isProduction: env.NODE_ENV === 'production',
     store,
     authStore: isAuthStore(store) ? store : undefined,

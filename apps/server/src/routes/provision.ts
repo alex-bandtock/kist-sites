@@ -9,7 +9,7 @@ import { isSafeKistBaseUrl } from '../kist/urls.js';
 import { evictTenantCacheForSite, type HostVariables } from '../middleware/host.js';
 
 const SUBDOMAIN_RE = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
-const RESERVED_SUBDOMAINS = new Set([
+export const RESERVED_SUBDOMAINS = new Set([
   'www',
   'api',
   'admin',
@@ -20,6 +20,31 @@ const RESERVED_SUBDOMAINS = new Set([
   'status',
   'auth',
   'preview',
+  'app',
+  'studio',
+  'docs',
+  'cdn',
+  'static',
+  'assets',
+  'media',
+  'blog',
+  'support',
+  'help',
+  'ns1',
+  'ns2',
+  'mx',
+  'smtp',
+  'ftp',
+  'dev',
+  'staging',
+  'dashboard',
+  'login',
+  'account',
+  'billing',
+  'webhooks',
+  'edge',
+  'origin',
+  'proxy',
 ]);
 
 const ThemeConfigSchema = z

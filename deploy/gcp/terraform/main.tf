@@ -72,8 +72,9 @@ resource "random_id" "provisioning_secret" {
 }
 
 locals {
-  database_url         = "postgresql://kist_sites:${random_password.db_password.result}@localhost/kist_sites?host=/cloudsql/${data.google_sql_database_instance.kist_pg.connection_name}"
-  has_cloudflare_token = nonsensitive(var.cloudflare_api_token != "")
+  database_url          = "postgresql://kist_sites:${random_password.db_password.result}@localhost/kist_sites?host=/cloudsql/${data.google_sql_database_instance.kist_pg.connection_name}"
+  has_cloudflare_token  = nonsensitive(var.cloudflare_api_token != "")
+  has_edge_proxy_secret = nonsensitive(var.edge_proxy_secret != "")
 
   managed_secret_keys = toset(concat(
     [
@@ -85,6 +86,7 @@ locals {
       "provisioning-secret",
     ],
     local.has_cloudflare_token ? ["cloudflare-token"] : [],
+    local.has_edge_proxy_secret ? ["edge-proxy-secret"] : [],
   ))
 
   base_managed_secrets = {
@@ -100,7 +102,15 @@ locals {
     "cloudflare-token" = var.cloudflare_api_token
   } : {}
 
-  managed_secrets = merge(local.base_managed_secrets, local.optional_cloudflare_secrets)
+  optional_edge_proxy_secrets = local.has_edge_proxy_secret ? {
+    "edge-proxy-secret" = var.edge_proxy_secret
+  } : {}
+
+  managed_secrets = merge(
+    local.base_managed_secrets,
+    local.optional_cloudflare_secrets,
+    local.optional_edge_proxy_secrets,
+  )
 }
 
 resource "google_secret_manager_secret" "secrets" {
@@ -284,6 +294,19 @@ resource "google_cloud_run_v2_service" "kist_sites" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.secrets["cloudflare-token"].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.has_edge_proxy_secret ? [1] : []
+        content {
+          name = "EDGE_PROXY_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets["edge-proxy-secret"].secret_id
               version = "latest"
             }
           }

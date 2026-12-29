@@ -1,0 +1,19 @@
+name = "kist-edge-router"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[vars]
+CMS_ORIGIN = "https://cairn-cms-wde7ula5kq-nw.a.run.app"
+SITES_ORIGIN = "https://kist-sites-wde7ula5kq-nw.a.run.app"
+CMS_APEX_HOST = "kistcms.uk"
+CMS_WWW_HOST = "www.kistcms.uk"
+
+# Route apex CMS, www redirect, control plane (sites.kistcms.uk), and 1st-level charity subdomains (<slug>.kistcms.uk).
+# Note: Cloudflare for SaaS custom hostnames attached to the kistcms.uk zone also invoke the zone's Worker routes automatically.
+routes = [
+  { pattern = "kistcms.uk/*", zone_name = "kistcms.uk" },
+  { pattern = "*.kistcms.uk/*", zone_name = "kistcms.uk" },
+]
+
+# Required secret (set with `npx wrangler secret put EDGE_PROXY_SECRET`):
+# Must match EDGE_PROXY_SECRET on the kist-sites Cloud Run service (kist-sites-edge-proxy-secret).

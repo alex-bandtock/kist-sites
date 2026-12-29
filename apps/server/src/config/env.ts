@@ -36,6 +36,7 @@ const envSchema = z
     SESSION_SIGNING_SECRET: optionalSecretSchema,
     KIST_SITES_SSO_SECRET: optionalSecretSchema,
     PROVISIONING_API_SECRET: optionalSecretSchema,
+    EDGE_PROXY_SECRET: optionalSecretSchema,
 
     CLOUDFLARE_ZONE_ID: z.string().trim().optional().default(''),
     CLOUDFLARE_API_TOKEN: z.string().trim().optional().default(''),

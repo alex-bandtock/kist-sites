@@ -2,6 +2,9 @@ import { domainToASCII } from 'node:url';
 import type { MiddlewareHandler } from 'hono';
 import type { TtlLruCache } from '../cache/lru.js';
 import type { ResolvedSiteRecord, SiteStore } from '../db/index.js';
+import { constantTimeEqual } from '../crypto/secrets.js';
+
+export const EDGE_PROXY_SECRET_HEADER = 'x-kist-edge-secret';
 
 const VALID_HOSTNAME_RE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -79,6 +82,7 @@ export interface HostMiddlewareOptions {
   tenantCache: TtlLruCache<string, ResolvedSiteRecord | null>;
   isProduction?: boolean;
   trustForwardedHost?: boolean;
+  edgeProxySecret?: string;
 }
 
 export function createHostResolutionMiddleware(
@@ -87,9 +91,17 @@ export function createHostResolutionMiddleware(
   const controlHost = deps.controlHost.toLowerCase();
   const isProduction = Boolean(deps.isProduction);
   const trustForwardedHost = deps.trustForwardedHost ?? !isProduction;
+  const configuredEdgeSecret = deps.edgeProxySecret?.trim() || undefined;
 
   return async (c, next) => {
-    const rawHost = trustForwardedHost
+    const edgeSecretHeader = c.req.header(EDGE_PROXY_SECRET_HEADER)?.trim();
+    const hasValidEdgeSecret = Boolean(
+      configuredEdgeSecret &&
+        edgeSecretHeader &&
+        constantTimeEqual(edgeSecretHeader, configuredEdgeSecret),
+    );
+    const canTrustForwardedHost = trustForwardedHost || hasValidEdgeSecret;
+    const rawHost = canTrustForwardedHost
       ? (c.req.header('x-forwarded-host') ?? c.req.header('host'))
       : c.req.header('host');
     const host = normalizeHost(rawHost);

@@ -73,6 +73,7 @@ export interface CreateAppDeps {
   kistCmsBaseUrl?: string;
   ssoSecret?: string;
   provisioningSecret?: string;
+  edgeProxySecret?: string;
   emailSender?: EmailSender;
   isAuthorizedMagicLinkEmail?: MagicLinkEmailAuthorizer;
   authNowMs?: () => number;
@@ -347,6 +348,7 @@ export function createApp(deps: CreateAppDeps) {
       tenantCache,
       isProduction: deps.isProduction,
       trustForwardedHost: deps.trustForwardedHost,
+      edgeProxySecret: deps.edgeProxySecret,
     }),
   );
   app.use('*', createPreviewMiddleware({ previewSigningSecret: deps.previewSigningSecret }));

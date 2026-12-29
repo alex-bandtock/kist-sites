@@ -92,3 +92,10 @@ variable "provisioning_api_secret" {
   sensitive   = true
   description = "Shared Bearer token matching Kist CMS KIST_SITES_PROVISION_SECRET (auto-generated if empty)"
 }
+
+variable "edge_proxy_secret" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Shared secret matching Cloudflare Worker EDGE_PROXY_SECRET (X-Kist-Edge-Secret header) for authenticated X-Forwarded-Host trust"
+}
